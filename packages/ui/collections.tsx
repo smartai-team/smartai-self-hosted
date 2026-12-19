@@ -356,15 +356,8 @@ function Artifacts({
           </div>
           {outputs.length > 50 && (
             <p>
-              Showing the 50 most recent websites and images. See{" "}
-              <a href="/build" className="underline">
-                Build
-              </a>{" "}
-              or{" "}
-              <a className="underline" href="/imagine">
-                Imagine
-              </a>{" "}
-              for more.
+              Showing the 50 most recent completed websites and images.
+              Search and filters apply to those results and your saved documents.
             </p>
           )}
           {!results.length && !media.length && (

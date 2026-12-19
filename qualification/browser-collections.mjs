@@ -259,6 +259,62 @@ try {
     requests.length >= 6 && requests.every((v) => v === "/api/operations/save"),
     JSON.stringify(requests),
   );
+  // Model selection can interrupt the first agent deep link. Simulate only the
+  // provider handoff, and require a fresh recipient lookup on return.
+  const setupId = randomUUID();
+  await page.route(
+    "**/api/workspace",
+    async (route) => {
+      const result = await route.fetch();
+      const json = await result.json();
+      await route.fulfill({
+        json: {
+          ...json,
+          runtime: null,
+          modelId: null,
+          plan: { connected: false },
+        },
+      });
+    },
+    { times: 1 },
+  );
+  await page.route(
+    "**/api/plan/begin",
+    (route) =>
+      route.fulfill({ json: { url: origin + "/settings?plan=connected" } }),
+    { times: 1 },
+  );
+  await go("/chat?agent=" + setupId);
+  await page.route(
+    "**/api/workspace",
+    async (route) => {
+      const result = await route.fetch();
+      await route.fulfill({
+        json: { ...(await result.json()), plan: { connected: true } },
+      });
+    },
+    { times: 1 },
+  );
+  await page.locator("#connect-plan").click();
+  await page.waitForURL(origin + "/settings");
+  await page.route(
+    "**/api/operations",
+    (route) =>
+      route.fulfill({
+        json: {
+          entries: [
+            { id: setupId, name: "Editor", kind: "delegation", revision: 1 },
+          ],
+          agentModels: [],
+        },
+      }),
+    { times: 1 },
+  );
+  await page.locator("#save").click();
+  await page.waitForURL(origin + "/chat");
+  await page.locator("#agent-target").waitFor();
+  assert.equal(await page.inputValue("#agent-picker"), setupId);
+  assert.deepEqual(requests.slice(-2), ["/api/plan/begin", "/api/runtime"]);
   assert.deepEqual(errors, []);
   console.log(
     "Passed local projects, date picker, task persistence, factory assignment, artifacts and no side effects on navigation.",

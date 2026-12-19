@@ -110,9 +110,28 @@ $("confirm-restart").onclick = async () => {
     await load();
   }
 };
+// Carry only a local recipient or the fixed demo through setup in this tab.
+const resumeKey="sat.setup.chat.v1";
+function chatDestination(query){
+  if(query.has("agent")){
+    const id=query.get("agent");
+    return "/chat?agent="+(/^[0-9a-f-]{36}$/i.test(id)?id:"unavailable");
+  }
+  return query.get("demo")==="artifact"?"/chat?demo=artifact":"";
+}
+const query=new URLSearchParams(location.search);
+let nextChat=location.pathname==="/chat"?chatDestination(query):"";
+if(location.pathname==="/settings" && query.has("plan")){
+  nextChat=chatDestination(new URLSearchParams(sessionStorage.getItem(resumeKey)||""));
+  sessionStorage.removeItem(resumeKey);
+}
 $("connect-plan").onclick=async event=>{
   event.target.disabled=true;
-  try { location.assign((await api("/api/plan/begin",{})).url); }
+  try {
+    sessionStorage.removeItem(resumeKey);
+    if(nextChat)sessionStorage.setItem(resumeKey,nextChat.split("?")[1]);
+    location.assign((await api("/api/plan/begin",{})).url);
+  }
   catch(error){ report(error); event.target.disabled=false; }
 };
 $("disconnect-plan").onclick=async event=>{
@@ -373,7 +392,7 @@ $("runtime-form").onsubmit = async (event) => {
       modelId:$("direct-model").value,
       revision: state.revision,
     });
-    if (state.plan) {location.assign("/chat");return;}
+    if (nextChat||state.plan) {location.assign(nextChat||"/chat");return;}
     if (location.pathname === "/settings") {
       await load();
       if (state.restartable.length) {
@@ -403,7 +422,7 @@ function targetNotice(message){
 if(targetPending)targetNotice("Loading the selected agent…");
 
 async function loadAgents(){
-  if(route!=="chat")return;
+  if(route!=="chat"||!$("setup").hidden)return;
   let data;
   try{
     data=await api("/api/operations");
