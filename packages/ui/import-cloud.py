@@ -174,6 +174,7 @@ providers=providers.replace('  control?: React.ReactNode;', '  control?: React.R
 providers=providers.replace('  if (provider.supercharge)', '  if (provider.subtitle) return provider.subtitle;\n  if (provider.supercharge)')
 providers=providers.replace('{statusLabel}', '{provider.localStatus ?? statusLabel}')
 providers=providers.replace('import { useEffect','type CodingPlanUsageStatus = {tone:"expired"|"blocked"};\nimport { useEffect')
+providers=providers.replace('<ModelProviderLogo provider={provider.id}', '<ModelProviderLogo provider={provider.id==="claude-code"?"anthropic":provider.id}')
 write('components/FoundationProvidersSection.tsx',providers.encode())
 for area in ['tasks','agents','artifacts','automations','factories','skills','chat','imagine']:
  subprocess.run([sys.executable,str(target/area/'import.py'),*sys.argv[1:]],check=True)

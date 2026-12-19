@@ -128,6 +128,10 @@ try{
     await directory.locator("#connect-plan").waitFor();
     assert.equal(await page.locator("#connect-plan").count(),1);
     assert.equal(await directory.getByText("Connected",{exact:true}).count(),1);
+    assert.equal(await directory.locator('img[src="/brand/providers/claude.svg"]').count(),2);
+    await directory.getByRole("button",{name:"Sign-in instructions"}).click();
+    await page.getByRole("dialog").getByText("claude auth login",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Done",exact:true}).click();
   }
   await page.locator("#disconnect-plan").click();
   await page.getByText("Disconnected.",{exact:true}).waitFor();

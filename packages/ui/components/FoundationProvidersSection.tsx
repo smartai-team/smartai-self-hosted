@@ -250,7 +250,7 @@ export function FoundationProvidersSection({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-start gap-3">
-                    <ModelProviderLogo provider={provider.id} />
+                    <ModelProviderLogo provider={provider.id==="claude-code"?"anthropic":provider.id} />
                     <ProviderIdentity provider={provider} />
                   </div>
                   <ProviderStatus provider={provider} usage={usage} align="end" />
@@ -274,7 +274,7 @@ export function FoundationProvidersSection({
             return (
               <div key={provider.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <ModelProviderLogo provider={provider.id} />
+                  <ModelProviderLogo provider={provider.id==="claude-code"?"anthropic":provider.id} />
                   <ProviderIdentity provider={provider} compact />
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
