@@ -134,6 +134,8 @@ export function registerChatActions(db, run, register, writable) {
     if (ref && kind === "task" && current.name === data.name &&
         current.body === data.body && current.status === data.status)
       return current;
+    if (kind === "task" && current?.needsApproval && current.status !== "done" && data.status === "done")
+      throw Error("OWNER_APPROVAL_REQUIRED");
     if (current?.published) throw Error("EDIT_PUBLIC_ARTIFACT_IN_WORKSPACE");
     const value = {
       ...data,

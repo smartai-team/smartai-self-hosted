@@ -28,7 +28,8 @@ import { execute } from "./actions.mjs";
 const hash = (value) => createHash("sha256").update(value).digest();
 const staticFiles = new Map([
   ...["dashboard","chat","build","imagine","factory"].map(path => ["/"+path,["workspace.html","text/html"]]),
-  ...["tasks","agents","factories","artifacts","automations","workflows","pulses","skills","connectors"].map(path => ["/"+path,["operations.html","text/html"]]),
+  ...["tasks","tasks/list","tasks/calendar","tasks/projects","artifacts"].map(path => ["/"+path,["collections.html","text/html"]]),
+  ...["agents","factories","automations","workflows","pulses","skills","connectors"].map(path => ["/"+path,["operations.html","text/html"]]),
   ["/ui.js", ["workspace.js","text/javascript",true]],
   ...["Inter","PlusJakartaSans","PlayfairDisplay"].map(f=>["/"+f+".ttf",[f+".ttf","font/ttf",true]]),
   ["/logo.png", ["logo.png","image/png",true]],
@@ -541,7 +542,7 @@ export function startWorkspace(env = process.env) {
           return reply(202, run);
         } catch (e) {
           if (e.name === "ZodError") return reply(400, { error: "INVALID_DEFINITION" });
-          if (["STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
+          if (["UNLINK_TASKS_FIRST","LINK_CHANGED","STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
             return reply(409, { error: e.message });
           throw e;
         }

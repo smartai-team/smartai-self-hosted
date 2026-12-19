@@ -1,7 +1,33 @@
 const $ = (id) => document.getElementById(id);
-const category = location.pathname.slice(1);
+const route = location.pathname.slice(1);
+const automation = ["automations","workflows","pulses"].includes(route);
+const tab = new URLSearchParams(location.search).get("tab");
+const category = route==="automations" ? tab==="workflows"?"workflows":tab==="scheduled-jobs"?"automations":"pulses" : route;
+if(automation){
+  $("automation-tabs").hidden=false;
+  $("work-title").className="sr-only";
+  const index=category==="pulses"?0:category==="workflows"?2:1;
+  $("automation-tabs").children[index].setAttribute("aria-current","page");
+}
+function filterAgents(){
+ const q=$("agent-search").value.toLowerCase();
+ for(const item of $("entries").querySelectorAll("article")) item.hidden=!item.textContent.toLowerCase().includes(q);
+}
+if(category==="agents"){
+ $("agent-tools").hidden=false;
+ $("agent-search").oninput=filterAgents;
+ function layout(grid){
+  $("entries").classList.toggle("sat-cards",grid);
+  $("grid-view").setAttribute("aria-pressed",String(grid));
+  $("list-view").setAttribute("aria-pressed",String(!grid));
+  localStorage.setItem("sat.agent.layout",grid?"grid":"list");
+ }
+ $("grid-view").onclick=()=>layout(true);
+ $("list-view").onclick=()=>layout(false);
+ layout(localStorage.getItem("sat.agent.layout")!=="list");
+}
 const defaults = {
- tasks:["task","Tasks"],agents:["delegation","Agents"],artifacts:["artifact","Artifacts"],
+ agents:["delegation","Agents"],
  factories:["factory","Factories"],automations:["workflow","Automations"],workflows:["workflow","Workflows"],
  pulses:["pulse","Pulses"],skills:["skill","Skills"],connectors:["connector","Connectors"]
 };
@@ -16,8 +42,42 @@ if(preset){
     $("slug").placeholder="researcher";
     $("body").placeholder="What should this agent do when another agent hands off a brief?";
   }
-  if(category==="factories"){
-  const link=document.createElement("a");link.href="/factory";link.textContent="Run the built-in Factory";$("work-context").append(" ",link);
+}
+const modal=$("entry-modal");
+const labels={agents:"agent",workflows:"workflow",automations:"automation",skills:"skill",connectors:"connector",pulses:"pulse",factories:"factory"};
+const floor=new URLSearchParams(location.search).get("floor");
+const isFactory=category==="factories";
+let lastData;
+modal.addEventListener("close",()=>{if(editing)reset()});
+function showEditor(){
+ if(!preset)return;
+ $("editor-heading").textContent=(editing?"Edit ":"New ")+labels[category];
+ $("entry-error").textContent="";
+ $("cancel").hidden=false;
+ $("cancel").textContent="Cancel";
+ modal.showModal();
+ $("name").focus();
+}
+function begin(){reset();showEditor()}
+if(!preset){
+ // Keep the advanced all-in-one editor at its original, explicit route.
+ modal.before($("editor"));
+} else {
+ $("saved-title").hidden=true;
+ $("overview-heading").hidden=isFactory;
+ $("new-entry").hidden=isFactory;
+ $("new-entry").textContent=category==="automations"?"Schedule existing work":automation?"Create "+labels[category]:category==="agents"?"Create agent":"＋ New "+labels[category];
+ $("new-entry").onclick=category==="automations"?()=>{
+   const options=$("entries").querySelectorAll("details");
+   if(!options.length){$("status").textContent="Create a pulse or workflow first, then schedule it here.";return}
+   for(const item of options)item.open=true;
+   options[0].querySelector("textarea").focus();
+ }:begin;
+ if(isFactory){
+   window.addEventListener("sat:new-factory",begin);
+   window.addEventListener("sat:request-factories",()=>{
+     if(lastData)window.dispatchEvent(new CustomEvent("sat:factories",{detail:lastData}));
+   });
  }
 }
 const visualSteps=["workflows","factories","automations","operations"].includes(category);
@@ -45,7 +105,8 @@ async function api(action, payload) {
   return body;
 }
 function report(error) {
-  $("status").textContent = error.message;
+  const target=modal.open?$("entry-error"):$("status");
+  target.textContent=error.message==="UNLINK_TASKS_FIRST"?"Remove this assignment from linked tasks before deleting.":error.message;
 }
 function configure() {
   const kind = $("kind").value;
@@ -66,6 +127,7 @@ function configure() {
   $("slug-label").hidden = !["skill", "delegation", "connector"].includes(kind);
   $("step-fields").disabled=$("step-fields").hidden=!visualSteps||!["workflow","factory"].includes(kind);
   $("body-label").hidden = !$("step-fields").hidden || ["skill", "connector"].includes(kind);
+  $("objective-label").hidden = kind !== "factory";
   $("due-label").hidden = kind !== "task";
   $("state-label").hidden = kind !== "task";
   $("publish-label").hidden = kind !== "artifact";
@@ -92,7 +154,7 @@ function reset() {
   configure();
 }
 $("kind").onchange = configure;
-$("cancel").onclick = reset;
+$("cancel").onclick = ()=>{reset();modal.close()};
 function value() {
   const kind = $("kind").value,
     name = $("name").value,
@@ -102,7 +164,7 @@ function value() {
       const steps=JSON.parse($("steps-json").value||"[]");
       const incomplete=steps.findIndex(step=>!step.name.trim() || !step.instructions.trim() || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(step.agent));
       if(incomplete>=0 || !steps.length)throw Error("Complete step "+(Math.max(0,incomplete)+1)+" with a lowercase role, name and instructions.");
-      return {kind,name,steps};
+      return {kind,name,steps,...(kind==="factory"?{objective:$("objective").value}:{})};
     }
     const steps = body
       .trim()
@@ -130,6 +192,9 @@ function value() {
 }
 $("editor").onsubmit = async (event) => {
   event.preventDefault();
+  if($("editor").inert)return;
+  $("editor").inert=true;
+  modal.oncancel=e=>e.preventDefault();
   try {
     await api("save", {
       id: editing?.id ?? newEntryID,
@@ -137,10 +202,11 @@ $("editor").onsubmit = async (event) => {
       value: value(),
     });
     reset();
+    modal.close();
     await load();
   } catch (e) {
     report(e);
-  }
+  }finally{$("editor").inert=false;modal.oncancel=null}
 };
 function button(text, fn) {
   const el = document.createElement("button");
@@ -164,6 +230,7 @@ function edit(row) {
   $("kind").disabled = true;
   configure();
   $("name").value = row.name;
+  $("objective").value=row.objective??"";
   $("body").value =
     row.steps
       ?.map((s) => [s.name, s.agent, s.instructions].join(" | "))
@@ -180,15 +247,18 @@ function edit(row) {
   $("task-state").value = row.status ?? "open";
   $("published").checked = row.published === true;
   $("cancel").hidden = false;
+  showEditor();
   $("name").focus();
 }
 async function load() {
-  if (category==="tasks") {
-    $("editor").hidden=true;
-    window.dispatchEvent(new Event("sat:refresh-tasks"));
-    return;
+  const data=await api("");
+  lastData=data;
+  const selected=isFactory&&data.entries.find(e=>e.kind==="factory"&&e.id===floor);
+  if(isFactory) {
+    window.dispatchEvent(new CustomEvent("sat:factories",{detail:data}));
+    $("saved-title").hidden=!selected;
+    $("saved-title").textContent="Workflow";
   }
-  const data = await api("");
   const previous=$("agent-model").value;
   $("agent-model").replaceChildren(new Option("Workspace default",""),...(data.agentModels||[]).map(m=>new Option(m.label,m.id)));
   chooseModel(previous);
@@ -197,6 +267,7 @@ async function load() {
   $("entries").replaceChildren();
   $("timers").replaceChildren();
   for (const row of data.entries) {
+    if(row.kind==="project"||(isFactory&&row!==selected))continue;
     if (preset && (category==="automations" ? ["task","artifact"].includes(row.kind) : row.kind!==preset[0])) continue;
     const block = document.createElement("article"),
       title = document.createElement("h3");
@@ -212,6 +283,13 @@ async function load() {
       }),
     );
     if(row.kind==="delegation"){
+      if(category==="agents"){
+        title.textContent=row.name;
+        const chat=document.createElement("a");
+        chat.href="/chat?agent="+encodeURIComponent(row.id);
+        chat.textContent="Chat";
+        block.append(chat);
+      }
       const role=document.createElement("p");role.textContent="@"+row.agent+" · "+modelLabel(row.agentModel)+" · "+row.instructions;title.after(role);
     }
     if(row.kind==="factory" || row.kind==="workflow"){
@@ -239,7 +317,13 @@ async function load() {
       interval.placeholder = "Interval in minutes";
       interval.setAttribute("aria-label", "Schedule interval in minutes");
       let lastRun, lastSchedule;
-      block.append(
+      const controls=document.createElement("details");
+      const summary=document.createElement("summary");
+      summary.textContent="Run or schedule";
+      controls.append(summary);
+      if(!preset||isFactory)controls.open=true;
+      block.append(controls);
+      controls.append(
         brief,
         button("Run now", async () => {
           if (!lastRun || lastRun.brief !== brief.value)
@@ -280,7 +364,22 @@ async function load() {
     }
     $("entries").append(block);
   }
+  if(category==="agents"){
+    const main=document.createElement("article"), heading=document.createElement("h3"), chat=document.createElement("a");
+    heading.textContent="Main agent";chat.href="/chat";chat.textContent="Chat";
+    main.append(heading,chat);
+    $("entries").prepend(main);
+    filterAgents();
+  }
+  $("workflow-intro").hidden=category!=="workflows"||!!$("entries").childElementCount;
+  if(preset&&!isFactory&&!$("entries").childElementCount&&category!=="connectors"&&category!=="workflows"){
+    const empty=document.createElement("p");
+    empty.className="sat-empty";
+    empty.textContent="No "+preset[1].toLowerCase()+" yet.";
+    $("entries").append(empty);
+  }
   for (const timer of data.schedules) {
+    if (isFactory&&timer.operation!==selected?.id)continue;
     if (preset && category!=="automations" && !data.entries.some(e=>e.id===timer.operation && e.kind===preset[0])) continue;
     const line = document.createElement("p");
     line.textContent =
@@ -300,22 +399,4 @@ async function load() {
   }
 }
 configure();
-if(preset && ["task","artifact"].includes(preset[0])){
- $("timers").previousElementSibling.hidden=true;
- $("timers").hidden=true;
-}
-if(category==="tasks") {
-  $("entries").hidden=true;
-  $("entries").previousElementSibling.hidden=true;
-  $("editor").hidden=true;
-  function begin(detail){
-    reset();
-    $("editor").hidden=false;
-    $("cancel").hidden=false;
-    if(detail?.id)edit(detail);
-    else $("task-state").value=detail?.status||"open";
-    $("name").focus();
-  }
-  window.addEventListener("sat:task-form",event=>begin(event.detail));
-  $("cancel").onclick=()=>{reset();$("editor").hidden=true};
-} else load().catch(report);
+load().catch(report);

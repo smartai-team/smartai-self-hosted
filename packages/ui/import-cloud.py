@@ -4,7 +4,19 @@ import re,sys
 source=Path(sys.argv[1])
 target=Path(__file__).parent
 pending={}
+styles=[]
 def write(file,value):
+ if file=="components/TaskDatePicker.tsx":
+  # Self-hosted uses a native dialog. Portals outside it are inert.
+  if value.count(b", document.body)")!=1:raise SystemExit("Review date picker portal")
+  value=value.replace(b", document.body)",b', trigger.current?.closest("dialog") ?? document.body)')
+ if file in ("components/RuntimeEmptyState.tsx","components/CollectionViews.tsx"):
+  # Keep the owner's self-only style policy intact.
+  def external(match):
+   styles.append(match.group(1).strip())
+   return ""
+  value=re.sub(r'<style>\{`(.*?)`\}</style>',external,value.decode(),flags=re.S).encode()
+  value="\n".join(line.rstrip() for line in value.decode().splitlines()).encode()
  if file.endswith((".tsx",".js")):value=value.rstrip()+b"\n"
  p=target/file
  if '--check' in sys.argv:
@@ -34,7 +46,63 @@ write('components/TasksIcon.tsx',(source/'src/components/TasksIcon.tsx').read_by
 s=(source/'src/views/imagine/ImagineCreateTitle.tsx').read_text()
 write('components/ImagineCreateTitle.tsx',('type ImagineCreationMode = "image" | "video" | "faceless";\n'+s.split('\n',1)[1]).encode())
 s=(source/'src/views/factory/factory.css').read_text()
-write('factory.css',s[s.index('.sf-runtime-flow { padding:'):s.index('.sf-flow-loop { display:')].encode())
+if re.search(r'@import|url\s*\(',s,re.I): raise SystemExit("Review external Factory assets first")
+write('factory.css',s.encode())
+for f in ['components/RuntimeEmptyState.tsx','components/TaskFormProgressiveSteps.tsx',
+          'components/TaskDatePicker.tsx','lib/taskDueDate.ts']:
+ write(f,(source/'src'/f).read_bytes())
 
+# Only take presentation fragments. Local actions, routes and data stay local.
+def fragment(file,start,end):
+ text=(source/'src'/file).read_text()
+ a=text.index(start)
+ return text[a:text.index(end,a)]
+tabs=fragment('views/TasksPage.tsx','  const tabClass =','      {subTab === "board" ?').replace('<main className="tasks-page space-y-8">','').replace('<Link to=', '<a href=').replace('</Link>','</a>')
+empty=fragment('components/TaskBoard.tsx','          <RuntimeEmptyState\n            title="Build your first task board"','\n        </div>\n      ) : (').replace('              setError(null);\n','')
+art=fragment('views/ArtifactsPage.tsx','          <div className="flex min-h-[42vh] items-center justify-center py-2">','\n        ) : null}\n        {!loading && !error && hasAnyArtifacts')
+header=fragment('views/ArtifactsPage.tsx','      <header>\n        <div className="flex items-center gap-2.5">','\n      </header>')+'\n      </header>'
+factory=fragment('views/factory/FactoryRuntimePage.tsx','      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">','\n      <Metrics tickets=').replace('() => setForm({ kind: "create" })','onCreate')
+calendar=fragment('components/CalendarTab.tsx','            <RuntimeEmptyState\n              title="Map your first task on calendar"','\n          </div>\n        ) : (')
+calendar=calendar[:calendar.index("onAction=")]+'onAction={onCreate}\n              '+calendar[calendar.index("graphic="):]
+calendar=calendar.replace("As soon as one task exists, calendar views make due dates, meetings, and pulse windows easier to plan.", "Create a task with a due date to start planning your week.")
+workflow=fragment('views/WorkflowsPage.tsx','          <section\n            role="button"\n            tabIndex={0}\n            aria-label="Create a workflow"','\n        </div>\n        <WorkflowTemplatesGrid')
+chat=fragment('views/ChatPage.tsx','      <RuntimeEmptyState\n        title="Start your first conversation"','\n    );\n  }\n\n  const composerContextResetKey')
+chat=chat[:chat.index("description=")]+'''description="Ask your main agent for a quick tour, or choose an agent for your next brief."
+        ctaLabel="Meet your agent"
+        onAction={onStart}
+        '''+chat[chat.index('graphic='):]
+chat=chat.replace('{preferredAgentMentionHandle("main", hasAgentWithPipId)}','main').replace('{mainAgentName}', 'Your main agent').replace('group meeting','Team brief').replace('3 participants live','Project plan').replace('@main @ops @design', '@main')
+write("components/CollectionViews.tsx",("""
+import {RuntimeEmptyState} from './RuntimeEmptyState'
+import {MC_CTA_PRIMARY_SELECTED} from '../lib/mcCtaClasses'
+export function TaskTabs({subTab}:{subTab:string}){
+"""+tabs+"""
+  );
+}
+export function EmptyBoard({openCreateModal}:{openCreateModal:()=>void}){
+ return ("""+empty+""")
+}
+export function ArtifactHeader(){return ("""+header+""")}
+export function EmptyArtifacts({startArtifactsDemo}:{startArtifactsDemo:()=>void}){
+ const launchBusy=false,launchError=""
+ return ("""+art+""")
+}
+export function FactoryHeading({onCreate}:{onCreate:()=>void}){
+ const titleClassName = "text-4xl font-bold tracking-tight [color:var(--atelier-text)]"
+ return ("""+factory+""")
+}
+export function EmptyWorkflow({openCreateModal}:{openCreateModal:()=>void}){
+ return ("""+workflow+""")
+}
+export function EmptyCalendar({onCreate}:{onCreate:()=>void}){
+ return ("""+calendar+""")
+}
+export function EmptyChat({onStart}:{onStart:()=>void}){
+ return ("""+chat+""")
+}
+""").encode())
+
+if len(styles)!=3 or any("${" in css for css in styles): raise SystemExit("Review empty state styles")
+write("empty.css",("\n".join(styles)+"\n").encode())
 # Finish all extractions before replacing any snapshot.
 for path,value in pending.items():path.write_bytes(value)

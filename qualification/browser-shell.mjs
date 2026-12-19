@@ -28,6 +28,7 @@ try{
  await page.locator("#prompt").waitFor();
  assert.equal(await page.locator("#setup").isVisible(), false);
  await page.goto(origin+"/agents");
+ await click("Create agent");
  await page.locator("#name").fill("Reviewer");
  await page.locator("#slug").fill("reviewer");
  await page.locator("#body").fill("Review the brief");
@@ -46,10 +47,12 @@ try{
  await page.goto(origin);
  await click("Collapse sidebar");await click("Expand sidebar");await click("Switch theme");
  await page.goto(origin+"/tasks");
- await click("New task");
+ await click("Create your first task");
  await page.locator("#name").fill("Write brief");
+ await click("Continue");
  await page.locator("#body").fill("<img src=x>");
- await click("Save");
+ await click("Continue");
+ await page.getByRole("dialog").getByRole("button",{name:"Create task",exact:true}).click();
  const task=page.locator("#board article");
  await task.waitFor();
  assert.equal(await task.locator("img").count(),0);
@@ -71,7 +74,7 @@ try{
  await recent.getByText("In progress",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Show In progress tasks"}).click();
  await page.getByRole("dialog").getByText("Edited brief").click();
- await page.waitForURL(origin+"/tasks");
+ await page.waitForURL(origin+"/tasks?task=*");
  await page.locator("#editor").waitFor();
  assert.equal(await page.locator("#name").inputValue(),"Edited brief");
  assert.equal(await page.locator("html").getAttribute("data-theme"),"light");
@@ -95,6 +98,9 @@ try{
  await click("Switch theme");
  for (const path of ["/factories","/workflows"]){
   await page.goto(origin+path);
+  const factory=path==="/factories";
+  const floor=async()=>{if(factory)await page.getByRole("link",{name:/Open floor/}).click()};
+  await click(factory?"＋ New factory":"Create workflow");
   await page.locator("#name").fill("Plan");
   async function step(role){
    await page.getByLabel("Step name").fill(role);
@@ -105,6 +111,7 @@ try{
   await click("Add step");await step("writer");
   await page.selectOption("#step-model",model);
   await click("Move earlier");await click("Save");
+  await floor();
   await page.locator("#entries article").waitFor();
   assert.match(await page.locator("#entries li").first().innerText(),/writer/);
   await page.reload();await click("Edit");
@@ -115,7 +122,8 @@ try{
   await page.locator("#entries li:first-child").filter({hasText:"researcher"}).waitFor();
  }
  const links=await page.locator("nav a").evaluateAll(list=>list.map(a=>a.pathname));
- assert.equal(links.length,16);
+ assert.deepEqual(links,["/dashboard","/agents","/factories","/chat","/tasks","/build","/imagine","/artifacts","/automations","/skills","/connectors","/computer","/settings"]);
+ links.push("/operations","/workflows","/pulses","/tasks/list","/tasks/calendar","/tasks/projects","/automations?tab=workflows","/automations?tab=scheduled-jobs");
  for(const width of [1280,375]){
   await page.setViewportSize({width,height:860});
   for(const path of links){
@@ -130,7 +138,7 @@ try{
  await click("Open menu");await page.locator("nav a[href='/tasks']").click();
  await click("Delete");await click("Confirm");await task.waitFor({state:"detached"});
  assert.deepEqual(errors,[]);
- console.log("Passed 16 routes at both widths, themes, task lifecycle, connector redaction and mobile navigation.");
+ console.log("Passed 21 routes and tab states at both widths, themes, task lifecycle, connector redaction and mobile navigation.");
 }finally{
  await browser?.close();await new Promise(resolve=>server.close(resolve));
  await rm(dir,{recursive:true,force:true});

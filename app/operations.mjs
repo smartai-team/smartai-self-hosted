@@ -16,6 +16,12 @@ export function assignedModels(def) {
 export const operationSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("task"),
+    projectId: z.string().uuid().nullable().optional(),
+    factoryId: z.string().uuid().nullable().optional(),
+    assignee: z.string().uuid().or(z.literal("owner")).nullable().optional(),
+    priority: z.enum(["p0","p1","p2","p3"]).optional(),
+    storyPoints: z.union([1,2,3,5,8,13,21].map(n=>z.literal(n))).nullable().optional(),
+    needsApproval: z.boolean().optional(),
     dueAt: z.string().datetime().nullable().optional(),
     name,
     body: z.string().max(6000),
@@ -26,6 +32,13 @@ export const operationSchema = z.discriminatedUnion("kind", [
     name,
     body: z.string().max(24000),
     published: z.boolean(),
+    favorite: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("project"),
+    name,
+    body: z.string().max(6000),
   }),
   z.strictObject({
     kind: z.literal("workflow"),
@@ -34,6 +47,7 @@ export const operationSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("factory"),
+    objective: z.string().trim().max(500).optional(),
     name,
     steps: z.array(step).min(1).max(8),
   }),
@@ -66,7 +80,19 @@ export function workspaceOperations(db) {
     const value = operationSchema.parse(input);
     const old = get(id);
     if (old && old.kind !== value.kind) throw Error("KIND_CHANGED");
+    // Older clients and chat tools send only their editable fields.
+    const preserve = (fields) => {
+      for (const field of fields) {
+        if (value[field] === undefined && old?.[field] !== undefined) value[field] = old[field];
+      }
+    };
+    if (value.kind === "artifact") preserve(["favorite", "archived"]);
+    if (value.kind === "factory") preserve(["objective"]);
     if (value.kind === "task") {
+      preserve(["projectId","factoryId","assignee","priority","storyPoints","needsApproval"]);
+      for (const [key, kind] of [["projectId","project"],["factoryId","factory"],["assignee","delegation"]]) {
+        if (value[key] && value[key] !== "owner" && get(value[key])?.kind !== kind) throw Error("LINK_CHANGED");
+      }
       if (value.dueAt === undefined && old?.dueAt) value.dueAt = old.dueAt;
       if (value.status === "done") {
         value.completedAt = old?.status === "done" ? old.completedAt : new Date().toISOString();
@@ -93,6 +119,9 @@ export function workspaceOperations(db) {
   function remove(id, revision) {
     db.exec("BEGIN IMMEDIATE");
     try {
+      const field = {project:"projectId", factory:"factoryId", delegation:"assignee"}[get(id)?.kind];
+      if (field && db.prepare("SELECT 1 FROM operations WHERE json_extract(value, '$.kind')='task' AND json_extract(value, ?) = ? LIMIT 1").get("$."+field,id))
+        throw Error("UNLINK_TASKS_FIRST");
       if (
         !db
           .prepare("DELETE FROM operations WHERE id=? AND revision=?")
@@ -107,7 +136,7 @@ export function workspaceOperations(db) {
     }
   }
   const runnable = (entry) =>
-    entry && !["task", "artifact"].includes(entry.kind);
+    entry && !["task", "artifact", "project"].includes(entry.kind);
   function schedule(id, operation, brief, minutes, now = Date.now()) {
     if (!runnable(get(operation))) throw Error("OPERATION_UNAVAILABLE");
     if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 525600)

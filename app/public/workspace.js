@@ -130,10 +130,10 @@ async function load() {
   state = await api(["build","imagine"].includes(route) ? "/api/workspace?feature="+route : "/api/workspace");
   listRestarts();
   const setup = !state.runtime || ((state.plan||state.runtime==="lightweight")&&!state.direct.models.some(m=>m.id===state.modelId&&m.configured)) || location.pathname === "/settings";
-  $("setup").hidden = !setup;
+  $("setup").hidden = !setup || route==="dashboard";
   $("workspace").hidden = setup || route === "dashboard";
   $("plan-badge").hidden=!state.plan?.connected;
-  if (!setup && route === "dashboard") return;
+  if (route === "dashboard") return;
   if(state.plan && setup) {
     const connected=state.plan.connected;
     const outcome=new URLSearchParams(location.search).get("plan");
@@ -195,6 +195,8 @@ async function load() {
   showRuns();
 }
 function showRuns() {
+  $("chat-intro").hidden=!!$("agent-picker").value||route!=="chat"||state.runs.some(r=>r.feature==="chat")||!!$("prompt").value||!!location.search;
+  $("runs").dataset.page=route;
   if (route === "imagine") {
     $("imagine-tabs").hidden = false;
     $("composer-tab").setAttribute("aria-pressed",String(!showHistory));
@@ -403,12 +405,15 @@ async function loadAgents(){
     option.dataset.model=row.agentModel||"";
     picker.add(option);
   }
+  const target=new URLSearchParams(location.search).get("agent");
+  if(target&&[...picker.options].some(o=>o.value===target&&!o.disabled))picker.value=target;
   picker.onchange=updateActionControl;
   updateActionControl();
 }
 function updateActionControl() {
   const chat=$("feature").value==="chat";
   const picker=$("agent-picker");
+  if(picker.value||!chat)$("chat-intro").hidden=true;
   $("agent-target").hidden=!chat||picker.options.length===1;
   const custom=chat&&picker.value;
   const chosen=picker.selectedOptions[0]?.dataset.model;
@@ -439,6 +444,11 @@ function displayFeature(){
 }
 $("feature").onchange=()=>{ $("allow-project").checked=false; displayFeature(); };
 displayFeature();
+// A fixed starter prompt only. Never send it or grant write permission on navigation.
+if(route==="chat" && new URLSearchParams(location.search).get("demo")==="artifact"){
+ $("prompt").value="/artifact Weekly team brief\nDraft a short weekly progress report with highlights, next steps and open questions.";
+ history.replaceState(null,"","/chat");
+}
 let draftRequest;
 $("run-form").onsubmit = async (event) => {
   event.preventDefault();

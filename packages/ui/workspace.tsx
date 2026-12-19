@@ -9,7 +9,7 @@ const root=document.documentElement
 const themeKey="mc.theme.v1"
 const sidebarKey="mc.desktopSidebar.expanded.v1"
 const path=location.pathname
-const active=path==="/" ? "/chat" : path
+const active=["/workflows","/pulses"].includes(path)?"/automations":path==="/operations"?"/settings":path==="/" ? "/chat" : path.startsWith("/tasks/") ? "/tasks" : path
 type Mode = "system" | "light" | "dark"
 const os = matchMedia("(prefers-color-scheme: dark)")
 const readMode = (value: string | null): Mode => value === "dark" || value === "light" ? value : "system"
@@ -53,16 +53,12 @@ const pages=[
  ["Imagine","imagine",Nav.ImagineNavIcon],
  ["Artifacts","artifacts",Nav.ArtifactsNavIcon],
  ["Automations","automations",Nav.WorkflowsNavIcon],
- ["Workflows","workflows",Nav.WorkflowsNavIcon],
- ["Pulses","pulses",Pulse],
  ["Skills","skills",Nav.SkillsNavIcon],
  ["Connectors","connectors",Plug],
  ["Agent Computer","computer",Screen],
- ["Work & automations","operations",Nav.WorkflowsNavIcon],
  ["Settings","settings",Gear]
 ] as const
 function Glyph({d}:{d:string}){return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>}
-function Pulse(){return <Glyph d="M2 12H7L10 4L14 20L17 12H22"/>}
 function Plug(){return <Glyph d="M8 3V8M16 3V8M5 8H19V11A7 7 0 0 1 5 11ZM12 18V22"/>}
 function Screen(){return <Glyph d="M3 4H21V17H3ZM12 17V21M7 21H17"/>}
 function Gear(){return <Glyph d="M2 7H9M15 7H22M2 17H5M11 17H22M9 7A3 3 0 1 0 15 7A3 3 0 1 0 9 7M5 17A3 3 0 1 0 11 17A3 3 0 1 0 5 17"/>}
@@ -76,7 +72,10 @@ function Navigation(){
  },[])
  const ordered=pages.filter(([,key])=>String(key)!=="factories")
  const item=pages.find(([,key])=>key==="factories")!
- if(factory!=="hidden")ordered.splice(ordered.findIndex(([,key])=>key===factory)+1,0,item)
+ if(factory!=="hidden"){
+ const index=ordered.findIndex(([,key])=>key===factory)
+ ordered.splice(index>=0||factory==="first"?index+1:4,0,item)
+ }
  const [expanded,setExpanded]=useState(localStorage.getItem(sidebarKey)!=="0")
  const [open,setOpen]=useState(false)
  const night = useSyncExternalStore(subscribe, () => root.dataset.theme === "dark")
@@ -95,9 +94,9 @@ function Navigation(){
  <div className="sat-brand"><img src="/logo.png" alt="" width="36" height="36"/><strong>Smart AI Teams</strong>
  <button aria-label={expanded?"Collapse sidebar":"Expand sidebar"} onClick={()=>{if(matchMedia("(max-width:767px)").matches)setOpen(false);else setExpanded(!expanded)}}>
  <Glyph d="M3 4H21V20H3ZM9 4V20"/></button></div>
- <nav aria-label="Workspace">{ordered.map(([label,key,Icon],idx)=>{
+ <nav aria-label="Workspace">{ordered.map(([label,key,Icon])=>{
  const current=active==="/"+key||(key==="factories"&&path==="/factory")
- return <div key={key}>{(idx===9||idx===15)&&<hr/>}<a href={"/"+key} title={label} aria-current={current?"page":undefined} aria-label={label} className={navClass(current,key)}>
+ return <div key={key}>{(key==="skills"||key==="settings")&&<hr/>}<a href={"/"+key} title={label} aria-current={current?"page":undefined} aria-label={label} className={navClass(current,key)}>
  <Icon/><span>{label}</span></a></div>})}</nav>
  <div className="sat-user"><b>O</b><span>Owner<small>Self-hosted</small></span><button aria-label="Switch theme" title={night?"Switch to light mode":"Switch to dark mode"} onClick={()=>chooseTheme(night?"light":"dark")}><Glyph d="M20 14A9 9 0 0 1 10 3A9 9 0 1 0 20 14Z"/></button></div>
  </aside></>
@@ -106,7 +105,7 @@ function Appearance(){
  const mode = useSyncExternalStore(subscribe, () => preference)
  const [palette,choose]=useState<string>(design.colorPresetId)
  const [font,type]=useState<string>(design.fontPresetId)
- return <section><h2>Appearance</h2>
+ return <section><a className="sat-row" href="/operations">Work &amp; automations</a><h2>Appearance</h2>
  <label>Theme
    <select aria-label="Theme" value={mode} onChange={e=>chooseTheme(readMode(e.target.value))}>
      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
@@ -148,7 +147,7 @@ function Dashboard(){
    return ()=>{clearTimeout(timer);controller.abort()}
  },[data])
  if(failed)return <p role="alert">Unable to load the workspace. Reload to try again.</p>
- if(!data||!data.runtime)return null
+ if(!data)return <p role="status">Loading dashboard…</p>
  return <><h1>Dashboard</h1><DashboardHome entries={data.entries} dailyTokens={data.dailyTokens} activeDelegations={data.activeDelegations}/>
  <details className="mt-6"><summary className="cursor-pointer font-semibold">Automations and recent runs</summary>
  <a className="sat-row" href="/automations">{data.schedules.length} active schedules</a>
@@ -156,76 +155,21 @@ function Dashboard(){
 }
 function mount(id:string,content:React.ReactNode){const element=document.getElementById(id);if(element)createRoot(element).render(content)}
 mount("navigation",<Navigation/>)
+import {EmptyChat, EmptyWorkflow} from "./components/CollectionViews"
+if(active==="/chat")mount("chat-intro",<EmptyChat onStart={()=>{
+ const prompt=document.querySelector<HTMLTextAreaElement>("#prompt")!
+ if(!prompt.value)prompt.value="Give me a quick tour of what you can do"
+ prompt.focus()
+ prompt.scrollIntoView({block:"center"})
+}}/>)
+mount("workflow-intro",<EmptyWorkflow openCreateModal={()=>document.getElementById("new-entry")?.click()}/>)
 if(path==="/settings") mount("appearance",<Appearance/>)
 if(path==="/dashboard") mount("overview",<Dashboard/>)
-mount("run-button",<UiButton variant="primary" id="submit" type="submit">Run</UiButton>)
+mount("run-button",<UiButton variant="primary" id="submit" type="submit">{active==="/chat"?"Send":active==="/imagine"?"Generate":active==="/build"?"Build":"Run"}</UiButton>)
 
-import {DISPLAY_COLUMNS,taskColumnAccentClassName} from "./lib/taskBoardDisplayColumns"
-type Task={id:string,revision:number,kind:"task",name:string,body:string,status:string,completedAt?:string}
-function localStatus(key:string){return key==="to_do"?"open":key==="in_progress"?"doing":key}
-function Tasks(){
- const [items,setItems]=useState<Task[]>([])
- const [error,setError]=useState("")
- const [busy,setBusy]=useState(false)
- const [query,setQuery]=useState("")
- const [epoch,refresh]=useState(0)
- useEffect(()=>{
-  const changed=()=>refresh(n=>n+1)
-  window.addEventListener("sat:refresh-tasks",changed)
-  const ctrl=new AbortController()
-  fetch("/api/operations",{signal:ctrl.signal}).then(async res=>{
-    if(!res.ok)throw Error()
-    const data=await res.json()
-    if(!ctrl.signal.aborted){
-      const rows=data.entries.filter((e:Task)=>e.kind==="task")
-      setItems(rows)
-      const params=new URLSearchParams(location.search)
-      const target=rows.find((t:Task)=>t.id===params.get("task"))
-      if(target||params.get("new")==="1"){
-        history.replaceState(null,"","/tasks")
-        edit(target??{})
-      }
-    }
-  }).catch(()=>{if(!ctrl.signal.aborted)setError("Couldn't load tasks. Reload the workspace.")})
-  return ()=>{ctrl.abort();window.removeEventListener("sat:refresh-tasks",changed)}
- },[epoch])
- function edit(detail:Partial<Task>){window.dispatchEvent(new CustomEvent("sat:task-form",{detail}))}
- async function update(task:Task,status?:string){
-  if(busy||task.status===status)return
-  if(!status&&!await ask("Delete "+task.name+"?"))return
-  setBusy(true);setError("")
-  try{
-   const {id,revision,completedAt,...value}=task
-   const res=await fetch("/api/operations/"+(status?"save":"delete"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,revision,value:status?{...value,status}:undefined})})
-   if(!res.ok)throw Error()
-  }catch{setError("Could not confirm the change. Check the current task before retrying.")}
-  finally{refresh(n=>n+1);setBusy(false)}
- }
- return <>
- <div className="task-tools"><input aria-label="Search tasks" placeholder="Search tasks" value={query} onChange={e=>setQuery(e.target.value)}/>
- <UiButton variant="primary" onClick={()=>edit({})}>New task</UiButton></div>
- {error&&<p role="alert">{error}</p>}
- <div className="task-columns">{DISPLAY_COLUMNS.map(column=>{
-   const status=localStatus(column.displayKey)
-   const filtered=items.filter(t=>t.status===status&&[t.name,t.body].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-   return <section key={status} aria-label={column.label} onDragOver={e=>e.preventDefault()} onDrop={e=>{
-    e.preventDefault();const task=items.find(t=>t.id===e.dataTransfer.getData("application/x-sat-task"))
-    if(task)void update(task,status)
-   }}>
-    <h2><span className={taskColumnAccentClassName(column.displayKey)}/>{column.label} <small>{filtered.length}</small></h2>
-    {filtered.map(task=><article key={task.id} draggable={!busy} onDragStart={e=>e.dataTransfer.setData("application/x-sat-task",task.id)}>
-      <h3>{task.name}</h3>{task.body&&<p>{task.body}</p>}
-      <PillDropdownSelect placement="auto" keyboardNavigation aria-label={"Move "+task.name} value={status} size="sm" disabled={busy}
-        options={DISPLAY_COLUMNS.map(c=>({value:localStatus(c.displayKey),label:c.label}))} onChange={v=>void update(task,v)}/>
-      <div className="task-tools"><UiButton size="sm" onClick={()=>edit(task)}>Edit</UiButton>
-      <UiButton size="sm" onClick={()=>void update(task)}>Delete</UiButton></div>
-    </article>)}
-    <button className="add-task" onClick={()=>edit({status})}>＋ Add task</button>
-   </section>
- })}</div>
- </>
-}
-if(path==="/tasks")mount("board",<Tasks/>)
+import {Collection,FactoryOverview} from "./collections"
+mount("collection",<Collection/>)
+if (path==="/factories") mount("factory-overview",<FactoryOverview/>)
 
 // WKWebView does not present window.confirm without a native delegate.
 function ask(message:string):Promise<boolean>{
@@ -347,7 +291,7 @@ function Connectors(){
    <UiButton onClick={()=>{
     const name=document.getElementById("name") as HTMLInputElement
     if(name.disabled||document.getElementById("kind")?.hasAttribute("disabled")){report("Finish the current edit first.");return}
-    name.value=row.title;(document.getElementById("slug") as HTMLInputElement).value=row.id;name.focus()
+    document.getElementById("new-entry")?.click();name.value=row.title;(document.getElementById("slug") as HTMLInputElement).value=row.id;name.focus()
    }}>Use</UiButton>
    {row.status==="connected"&&<UiButton disabled={busy} onClick={()=>link(row.id,true)}>Disconnect</UiButton>}
   </>}

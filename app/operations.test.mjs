@@ -377,3 +377,39 @@ test("task completion is server dated and reopening preserves the deadline", asy
   assert.equal(reopened.dueAt, dueAt);
   assert.equal(work.save(id, 3, {...task, dueAt: null}).dueAt, null);
 });
+
+test("task relations survive older edits and can never schedule a project", async t=>{
+ const { DatabaseSync } = await import("node:sqlite");
+ const {registerChatActions}=await import("./chat-actions.mjs");
+ const db=new DatabaseSync(":memory:");
+ t.after(()=>db.close());
+ const work=workspaceOperations(db),projectId=randomUUID(),id=randomUUID();
+ const project=work.save(projectId,0,{kind:"project",name:"Launch",body:""});
+ assert.equal(work.runnable(project),false);
+ assert.throws(()=>work.schedule(randomUUID(),projectId,"No",1),/OPERATION_UNAVAILABLE/);
+ const task={kind:"task",name:"Draft",body:"Brief",status:"open"};
+ assert.throws(()=>work.save(id,0,{...task,factoryId:projectId}),/LINK_CHANGED/);
+ assert.throws(()=>work.save(id,0,{...task,storyPoints:4}));
+ work.save(id,0,{...task,projectId,needsApproval:true,assignee:"owner",priority:"p0",storyPoints:5});
+ const edited=work.save(id,1,{...task,status:"doing"});
+ assert.equal(edited.projectId,projectId);
+ assert.equal(edited.storyPoints,5);
+ assert.equal(edited.assignee,"owner");
+ assert.equal(edited.priority,"p0");
+ const tools=new Map();
+ registerChatActions(db,{id:randomUUID()},(key,description,schema,fn)=>tools.set(key,fn),true);
+ assert.throws(()=>tools.get("sat_update_task")({id,revision:2,name:"Draft",body:"Brief",status:"done"}),/OWNER_APPROVAL_REQUIRED/);
+ assert.throws(()=>work.remove(projectId,1),/UNLINK_TASKS_FIRST/);
+ assert.throws(()=>work.save(id,1,task),/REVISION_CHANGED/);
+ work.save(id,2,{...task,status:"done",projectId:null});
+ work.remove(projectId,1);
+ assert.equal(work.get(projectId),undefined);
+});
+test("archiving and favoriting drafts never publishes them",async t=>{
+ const { DatabaseSync }=await import("node:sqlite");
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ const work=workspaceOperations(db),id=randomUUID();
+ const item={kind:"artifact",body:"Private",name:"Brief",published:false};
+ work.save(id,0,{...item,favorite:true,archived:true});
+ assert.deepEqual(work.save(id,1,item),{...item,id,revision:2,favorite:true,archived:true});
+});
