@@ -220,7 +220,7 @@ try{
   await page.locator("#entries article").waitFor();
   assert.match(await page.locator("#entries li").first().innerText(),/writer/);
   await page.reload();await click("Edit");
-  await page.locator(".sf-flow-node").filter({hasText:"writer"}).first().waitFor();
+  await page.locator("#step-fields .sf-flow-node").filter({hasText:"writer"}).first().waitFor();
   assert.equal(await page.inputValue("#step-model"),model);
   assert.equal(await page.getByLabel("Step instructions").inputValue(),"First | item\nAnother line");
   await click("Move later");await click("Save");

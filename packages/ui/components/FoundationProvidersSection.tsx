@@ -14,6 +14,8 @@ export type FoundationProviderItem = {
   error: string;
   onConnect: () => void;
   control?: React.ReactNode;
+  subtitle?: string;
+  localStatus?: string;
 };
 
 type ModelsLayout = "list" | "grid";
@@ -52,6 +54,7 @@ function LayoutIcon({ name }: { name: "grid" | "list" }) {
 }
 
 function providerSubtitle(provider: FoundationProviderItem): string | null {
+  if (provider.subtitle) return provider.subtitle;
   if (provider.supercharge) return "OpenAI subscription";
 
   return null;
@@ -161,7 +164,7 @@ function ProviderStatus({
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", align === "end" && "justify-end text-right")}>
       <div className={cn("inline-flex items-center gap-1.5 text-sm font-semibold", statusClass)}>
         <span className={cn("h-2 w-2 rounded-full", statusDotClass)} />
-        {statusLabel}
+        {provider.localStatus ?? statusLabel}
       </div>
       {modelCount > 0 ? (
         <div className="text-sm text-[color:var(--atelier-text-muted)]">
@@ -196,7 +199,7 @@ export function FoundationProvidersSection({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-[color:var(--atelier-text)]">{providers.some(p=>p.supercharge)?"OpenAI subscription":"Connect Your Own Keys"}</h3>
+        <h3 className="text-base font-semibold text-[color:var(--atelier-text)]">Connect Your Own Keys</h3>
         <div
           className="inline-flex rounded-full border border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface-muted)] p-0.5"
           role="group"

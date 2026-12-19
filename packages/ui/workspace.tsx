@@ -252,6 +252,7 @@ function Dashboard(){
  {data.runs.slice(0,8).map(r=><a key={r.id} className="sat-row" href={"/?run="+encodeURIComponent(r.id)}>{r.prompt}<small>{r.feature} · {r.status}</small></a>)}</details></>
 }
 function mount(id:string,content:React.ReactNode){const element=document.getElementById(id);if(element)createRoot(element).render(content)}
+import {AgentAvatar} from "./agents/AgentAvatar"
 import { Agents } from "./agents"
 mount("navigation",<Navigation/>)
 if(path==="/skills") mount("skill-view",<Skills/>)
@@ -348,7 +349,7 @@ function StepEditor(){
  return <div className="sf-flow-scroll">
   <ol className="sf-runtime-flow" aria-label="Steps">{steps.map((s,i)=><li key={i} data-active={i===active}>
   <button className="sf-flow-node" type="button" aria-pressed={i===active} onClick={()=>select(i)}>
-   <span className="sf-flow-node-icon">{i+1}</span><strong>{s.name||"Name this step"}</strong>
+   <span className="sf-flow-node-icon">{s.agent ? <AgentAvatar agentId={s.agent} size="sm"/> : i+1}</span><strong>{s.name||"Name this step"}</strong>
    <small>{s.agent?"@"+s.agent:"Assign a role"}</small>
   </button>{i<steps.length-1&&<span className="sf-flow-arrow">→</span>}</li>)}</ol>
   <div className="step-tools">

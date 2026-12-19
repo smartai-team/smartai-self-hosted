@@ -33,6 +33,7 @@ import { AgentAvatar } from "../agents/AgentAvatar";
 import { TaskActivityIcon } from "../TaskActivityIcon";
 import type { RecordItem } from "../collections";
 import { columns } from "../tasks/localTask";
+import { CompletionHistory, FloorActions, FloorTabs, LocalWorkflow, assigneeHandles } from "./LocalFloor";
 
 const approvalLevels = {''',
     approval[3], "};", "",
@@ -45,6 +46,7 @@ export function Metrics({ tickets }: { tickets: RecordItem[] }) {
   const blocked = tickets.filter(ticket => ticket.status === "blocked").length;''',
     page(60, 64).replace("Ready to run", "To do").replace("{ready}", "{todo}")
     .replace("Needs attention", "Blocked").replace("{attention}", "{blocked}"),
+    '    <CompletionHistory tickets={tickets} />',
     '''  </div>;
 }
 
@@ -57,35 +59,36 @@ export function FactoryCards({ factories }: { factories: {
     .replace('approvalLevels[item.approvalLevel ?? "l1"]', 'approvalLevels.l1')
     .replace("scheduleLabel(item)", "schedule")
     .replace("{item.objective}", '{item.objective || item.steps?.map(step => step.name).join(" → ")}'),
-    '            <AgentStack ids={["main"]} />',
+    page(457, 457).replace('factoryOverseerAgent(item)', '"main"')
+    .replace('...item.steps.map(step => factoryStepAgent(item, step))','...(item.steps ?? []).map(step => step.agent)'),
     page(458, 461).replace("</Link>", "</a>"),
     '''  </>;
 }
 
-export function FloorHeader({ factory }: { factory: RecordItem }) {
+export function FloorHeader({ factory, entries }: { factory: RecordItem; entries: RecordItem[] }) {
   const titleClassName = "text-4xl font-bold tracking-tight [color:var(--atelier-text)]";
   return (''',
     page(465, 468).replace('<Link ', '<a ').replace('to={basePath}', 'href="/factories"').replace('</Link>', '</a>'),
-    '          <a href="#saved-title" className="sf-button">Workflow ↓</a>',
+    '          <FloorActions />',
     page(476, 476),
     '        {factory.objective && <p>{factory.objective}</p>}',
-    page(477, 477),
+    '        <FloorTabs factory={factory} entries={entries} />', page(477, 477),
     '''  );
 }
 
-export function TicketList({ factory, linked }: { factory: RecordItem; linked: RecordItem[] }) {
+export function TicketList({ factory, linked, entries }: { factory: RecordItem; linked: RecordItem[]; entries: RecordItem[] }) {
   const taskLink = (id: string) => "/tasks?task=" + encodeURIComponent(id);''',
-    page(223, 225),
+    '  return <><LocalWorkflow key={factory.revision} factory={factory} entries={entries} />', page(223, 225).replace("  return ","  "),
     '      <a className="sf-button sf-add-task" aria-label="Add a task" href={"/tasks?new=1&factory=" + encodeURIComponent(factory.id)}>＋</a>',
     page(228, 229), page(234, 234),
     '''      const status = columns.find(column => column.value === ticket.status)?.label ?? ticket.status;
       return <li key={ticket.id}>''',
     page(238, 239).replace('<Link ', '<a ').replace('to={taskLink', 'href={taskLink').replace('</Link>', '</a>')
     .replace('<Ticket size={17} aria-hidden="true" />', '<TaskActivityIcon status={ticket.status} />')
-    .replace('ticket.title', 'ticket.name').replace(' data-queued={status.startsWith("Queued")}', ''),
+    .replace('ticket.title', 'ticket.name').replace('</strong></a>', '</strong><AgentStack ids={assigneeHandles(ticket, entries)}/></a>').replace(' data-queued={status.startsWith("Queued")}', ''),
     page(243, 244),
     '    <p>Runs use the brief below. Ticket status is tracked manually.</p>',
-    page(245, 246), '',
+    page(245, 246).replace('</section>;', '</section></>;'), '',
 ]).encode("utf-8")
 
 target = Path(__file__).with_name("FactoryViews.tsx")
@@ -112,3 +115,39 @@ if args.check:
         raise SystemExit("AgentProgress.tsx differs from Cloud")
 else:
     target.write_bytes(wizard)
+
+
+# Mirror the graph for the local single-agent, human-reviewed execution path.
+# The adapter supplies saved roles and model choices. It never fabricates active runs.
+graph=reviewed("views/factory/FactoryWorkflowGraph.tsx", "2b2e7efd41bcff3cdf5827a643309972657e90ddb5bac1a722d83faeb0a19b13")
+flow="\n".join([
+    '// Generated from Cloud FactoryWorkflowGraph by import.py.',
+    graph[0],
+    'import { ArrowRight, Check, CircleCheck, Cog, Repeat2, Search, ShieldCheck, Zap } from "./PhaseIcons";',
+    'import { AgentAvatar } from "../agents/AgentAvatar";',
+    'import type { Stage } from "./LocalFloor";',
+    graph[4].replace("../../components","../components"), *graph[5:8],
+    'export function WorkflowGraph({steps, open}:{steps: Stage[]; open:(step: Stage | "overseer")=>void}){',
+    '  return <div className="sf-flow-scroll sf-flow-editor" role="group" aria-label="Workflow steps"',
+    graph[23].replace('workflow.steps','steps'),
+    '    <div className="sf-flow-track">',
+    graph[25],
+    graph[26].replace('disabled={editor?.disabled} onClick={openOverseer}', 'onClick={()=>open("overseer")}'),
+    graph[27].replace('<Bot size={18} aria-hidden="true" />','<AgentAvatar agentId="main" size="sm"/>'),
+    graph[28].replace('{factoryOverseerAgent(workflow)}','main'),
+    *graph[29:37],
+    graph[37].replace('workflow.steps','steps'),
+    '          const {agent, phase} = step;',
+    *graph[41:43],graph[44],
+    graph[45].replace('<Icon size={18} aria-hidden="true" />','{phase==="work" && agent ? <AgentAvatar agentId={agent} size="sm"/> : <Icon size={18} aria-hidden="true" />}'),
+    *graph[46:48],
+    graph[50], graph[51].replace('key={step.id}', 'key={index}').replace(' data-active={active > 0}', ''),
+    graph[52], '              <button type="button" className="sf-flow-node" aria-haspopup="dialog" onClick={()=>open(step)}>{content}</button>',
+    *graph[57:]
+]).replace("workflow.steps","steps").rstrip()+"\n"
+target=target.with_name("WorkflowGraph.tsx")
+if args.check:
+    if target.read_text()!=flow:
+        raise SystemExit("WorkflowGraph.tsx differs from Cloud")
+else:
+    target.write_text(flow)

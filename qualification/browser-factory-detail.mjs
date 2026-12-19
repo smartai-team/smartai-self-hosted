@@ -1,0 +1,110 @@
+// No real provider keys. Do not send the temporary owner's password outside loopback.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {mkdtemp,rm,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {once} from "node:events";
+import {startWorkspace} from "../app/server.mjs";
+const {chromium}=await import(process.env.SAT_PLAYWRIGHT_MODULE||"playwright");
+const dir=await mkdtemp(join(tmpdir(),"sat-factory-")),password=randomUUID();
+const config=join(dir,"connectors.json");
+await writeFile(config,JSON.stringify({crm:{url:"https://example.invalid/private",bearer:randomUUID()},invalid:{url:"http://example.invalid"}}));
+const server=startWorkspace({PORT:"0",SAT_OWNER_TOKEN:password,SAT_DATA_DIR:dir,OPENAI_API_KEY:"fixture",SAT_AGENT_ANTHROPIC_API_KEY:"secondary",SAT_CONNECTORS_FILE:config});
+let browser;
+try{
+ await once(server,"listening");
+ const origin="http://127.0.0.1:"+server.address().port;
+ assert.equal((await fetch(origin+"/api/connector-names")).status,401);
+ browser=await chromium.launch({executablePath:process.env.SAT_CHROME_PATH||undefined,headless:true});
+ const page=await browser.newPage({httpCredentials:{username:"owner",password,origin},colorScheme:"dark"});
+ const errors=[];
+ page.setDefaultTimeout(8000);
+ page.on("pageerror",e=>errors.push(e.message));
+ page.on("console",m=>{if(m.type()==="error"&& !m.text().includes("404"))errors.push(m.text().slice(0,160))});
+ const click=name=>page.getByRole("button",{name,exact:true}).click();
+ const unexpected=[];
+ await page.route("**/*",route=>{
+   const u=new URL(route.request().url());
+   if(u.origin===origin&&(route.request().method()==="GET"||u.pathname==="/api/operations/save"))return route.continue();
+   unexpected.push(u.pathname);return route.abort();
+ });
+ await page.goto(origin+"/agents");
+ await click("Create agent");
+ await page.locator("#name").fill("Writer");
+ await page.locator("#slug").fill("writer");
+ await click("Continue");
+ await page.locator("#body").fill("Check the brief");
+ await page.locator("#entry-modal").getByRole("button",{name:"Create agent",exact:true}).click();
+ await page.getByText("Agent @writer is ready.").waitFor();
+ await click("Done");
+ await page.goto(origin+"/factories");
+ await click("＋ New factory");
+ await page.locator("#name").fill("Editorial");
+ await page.locator("#objective").fill("Prepare a release note");
+ const stage=async(name,role)=>{
+    await page.getByLabel("Step name").fill(name);
+    await page.getByLabel("Agent role",{exact:true}).fill(role);
+    await page.getByLabel("Step instructions").fill("Instructions for "+name);
+ };
+ await stage("Draft","writer");
+ await click("Add step");await stage("Proof","writer");
+ await click("Add step");await stage("Review","reviewer");
+ await page.locator("#step-fields [role=img] svg").first().waitFor();
+ await click("Create factory");
+ const card=page.getByRole("link",{name:/Open floor/});
+ await card.waitFor();
+ assert.equal(await card.locator('[aria-label^="Avatar for "] svg').count(),3);
+ await card.click();
+ const graph=page.getByRole("group",{name:"Workflow steps"});
+ await graph.waitFor();
+ assert.equal(await graph.locator(".sf-flow-node").count(),6);
+ assert.equal(await graph.locator('[aria-label="Avatar for writer"]').count(),2);
+ const profiles=page.locator(".sf-local-roles a");
+ assert.equal(await profiles.count(),2);
+ assert.equal(await profiles.first().getAttribute("href"),"/agents?agent=main");
+ assert.match(await profiles.last().getAttribute("href"),/^\/agents\?agent=[0-9a-f-]{36}$/);
+ for(const width of [375,1440]){
+   await page.setViewportSize({width,height:890});
+   await page.evaluate(()=>document.fonts.ready);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+" overflow");
+   if(width===375)assert.ok(await graph.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Factory workflow overflows in mobile layout");
+   if(process.env.SAT_SCREENSHOTS){
+     await page.evaluate(()=>window.scrollTo(0,0));
+     await page.screenshot({path:join(process.env.SAT_SCREENSHOTS,"factory-top-"+width+".png")});
+     await graph.scrollIntoViewIfNeeded();
+     await page.screenshot({path:join(process.env.SAT_SCREENSHOTS,"floor-"+width+".png")});
+   }
+   await graph.getByRole("button",{name:/Oversee/}).click();
+   await page.getByRole("dialog").getByText("Prepare a release note").waitFor();
+   await page.keyboard.press("Escape");
+   await graph.getByRole("button",{name:/Proof/}).click();
+   await page.getByRole("dialog").getByText("Instructions for Proof").waitFor();
+   if(process.env.SAT_SCREENSHOTS)await page.screenshot({path:join(process.env.SAT_SCREENSHOTS,"factory-dialog-"+width+".png")});
+   await click("Configure workflow");
+   await page.locator("#entry-modal").waitFor();
+   await click("Cancel");
+ }
+ await click("Configure");
+ await page.locator("#entry-modal").waitFor();
+ assert.equal(await page.inputValue("#name"),"Editorial");
+ await click("Cancel");
+ await click("Review run brief");
+ if(process.env.SAT_SCREENSHOTS)await page.screenshot({path:join(process.env.SAT_SCREENSHOTS,"factory-brief.png")});
+ assert.equal(await page.getByLabel("Brief for Editorial").evaluate(el=>el===document.activeElement),true);
+ await page.getByRole("link",{name:"Add a task"}).click();
+ await page.locator("#name").fill("Editorial task");
+ await click("Create now");
+ await page.getByText("Editorial task",{exact:true}).first().waitFor();
+ await page.goto(origin+"/factories");
+ await card.getByText("0 of 1 tickets done").waitFor();
+ await card.click();
+ await page.getByRole("link",{name:/Editorial task/}).click();
+ await page.waitForURL(origin+"/tasks?task=*");
+ assert.deepEqual(errors,[]);
+ assert.deepEqual(unexpected,[]);
+ console.log("Factory editor, role icons and links, workflow step dialogs, run brief, responsive floor and ticket navigation passed.");
+}finally{
+ await browser?.close();await new Promise(resolve=>server.close(resolve));
+ await rm(dir,{recursive:true,force:true});
+}

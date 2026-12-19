@@ -14,9 +14,10 @@ export type AgentItem = AgentRosterBrowseItem & {
   handle: string; model: string; working: boolean; activity: AgentRosterActivity;
   revision?: number;
 };
-type Operations = {
+export type Operations = {
   entries: (Delegation | Task | Team | {kind: "workflow" | "factory" | "artifact" | "pulse" | "project" | "connector" | "skill"})[];
   activeDelegations?: { operationId: string }[];
+  schedules?: {id:string; operation:string; minutes:number; next:number}[];
   agentModels?: {id: string; label: string}[];
 };
 
@@ -53,14 +54,20 @@ export function roster(data: Operations) {
       working: working.has(row.id), visibility: "private"
     });
   }
-  return {agents, teams};
+  return {agents, teams, data};
 }
 
 export function chatUrl(id: string) {
   return id === "main" ? "/chat" : "/chat?agent=" + encodeURIComponent(id);
 }
-export function openChat(id: string) {
-  location.assign(chatUrl(id));
+export function detailUrl(id: string, tab = "chat", source = new URLSearchParams(location.search).get("tab")) {
+  const query = new URLSearchParams({agent:id});
+  if(tab !== "chat") query.set("tab", tab);
+  if (source === "teams" || source === "org-chart") query.set("from",source);
+  return "/agents?" + query.toString();
+}
+export function openAgent(id: string) {
+  location.assign(detailUrl(id));
 }
 export function requestAction(action: "create" | "edit" | "run" | "delete", agent?: AgentItem) {
   window.dispatchEvent(new CustomEvent("sat:agent-action", {

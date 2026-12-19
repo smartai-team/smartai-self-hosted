@@ -170,10 +170,12 @@ providers=providers.replace('                  if (!connectBusy) provider.onConn
 providers=providers.replace('cursor-pointer flex-col','flex-col')
 providers,n=re.subn(r'<ProviderAction\s+connected=\{provider.byokConnected\}[^>]+/>',r'{provider.control ?? (\g<0>)}',providers)
 if n!=2: raise ValueError('Review provider controls')
-providers=providers.replace('Connect Your Own Keys','{providers.some(p=>p.supercharge)?"OpenAI subscription":"Connect Your Own Keys"}')
+providers=providers.replace('  control?: React.ReactNode;', '  control?: React.ReactNode;\n  subtitle?: string;\n  localStatus?: string;')
+providers=providers.replace('  if (provider.supercharge)', '  if (provider.subtitle) return provider.subtitle;\n  if (provider.supercharge)')
+providers=providers.replace('{statusLabel}', '{provider.localStatus ?? statusLabel}')
 providers=providers.replace('import { useEffect','type CodingPlanUsageStatus = {tone:"expired"|"blocked"};\nimport { useEffect')
 write('components/FoundationProvidersSection.tsx',providers.encode())
-for area in ['tasks','agents','artifacts','automations','factories','skills','chat']:
+for area in ['tasks','agents','artifacts','automations','factories','skills','chat','imagine']:
  subprocess.run([sys.executable,str(target/area/'import.py'),*sys.argv[1:]],check=True)
 # Finish all extractions before replacing any snapshot.
 for path,value in pending.items():

@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { TaskActivityIcon } from "./TaskActivityIcon";
 import { AgentAvatar } from "./agents/AgentAvatar";
-import { chatUrl } from "./agents/adapter";
+import { detailUrl } from "./agents/adapter";
 import { DISPLAY_COLUMNS, taskColumnAccentClassName, taskDisplayColumn } from "./lib/taskBoardDisplayColumns";
 import { DailyTokens } from "./DailyTokens";
 import { PillDropdownSelect } from "./components/ui";
@@ -341,7 +341,7 @@ export function DashboardHome({entries,dailyTokens,activeDelegations}:{activeDel
       <div className="mt-2 flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
         {agents.map(agent=>{
           const active=activeDelegations.some(row=>row.operationId===agent.id || (!row.operationId&&row.name===agent.name));
-          return <a key={agent.id} href={chatUrl(agent.id)} aria-label={"Chat with "+agent.name}
+          return <a key={agent.id} href={detailUrl(agent.id)} aria-label={"Open agent "+agent.name}
             className={"group relative flex min-w-[13.5rem] max-w-[16rem] shrink-0 items-center gap-2 overflow-hidden rounded-xl px-2.5 py-2 transition-colors duration-200 "+
               (active?"bg-[color:color-mix(in_srgb,var(--atelier-primary)_12%,var(--atelier-surface))] text-[color:var(--atelier-text)]":"bg-[color:var(--atelier-surface-muted)] text-[color:var(--atelier-text-muted)] hover:bg-[color:var(--atelier-hover-soft)]")}>
             <AgentAvatar agentId={agent.agent||agent.id} size="md"/>

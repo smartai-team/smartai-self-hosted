@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PillDropdownSelect, type PillDropdownOption } from "../components/ui";
 import { OverlaySnakeRing, PingSnakeRing } from "./PingSnakeRing";
 import { AgentAvatar } from "./AgentAvatar";
-import { AgentMenu, AgentLinks, openChat, type AgentItem } from "./adapter";
+import { AgentMenu, AgentLinks, openAgent, type AgentItem } from "./adapter";
 import {
   browseAgentRoster,
   readStoredAgentRosterLayout,
@@ -210,12 +210,12 @@ function AgentRow({a, layout, enterIndex, animateEnter, activity}: {
       <article
         role="button"
         tabIndex={0}
-        onClick={() => openChat(a.id)}
+        onClick={() => openAgent(a.id)}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            openChat(a.id);
+            openAgent(a.id);
           }
         }}
         className={listShellClass}
@@ -309,12 +309,12 @@ function AgentRow({a, layout, enterIndex, animateEnter, activity}: {
     <article
       role="button"
       tabIndex={0}
-      onClick={() => openChat(a.id)}
+      onClick={() => openAgent(a.id)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          openChat(a.id);
+          openAgent(a.id);
         }
       }}
       className={cardShellClass}

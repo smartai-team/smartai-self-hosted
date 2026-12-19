@@ -36,6 +36,8 @@ This flow requires the local 127.0.0.1 URL and cookies. The workspace saves encr
 
 ### Agent providers
 
+Open **Settings → Models** to see the seven API key options, the OpenAI plan and Claude Code. Configured means a key is present. To change keys after setup, follow the provider instructions and restart the workspace. Plan sign-in requires a plan installation. Claude Code is a separate interactive terminal client. Signing in there does not authorize agent chat. Use the Anthropic API option for agent chat.
+
 When creating a new installation, expand **Connect more providers for agents**. Paste each additional key only in its own field. Setup checks one catalog model per additional provider (OpenRouter checks the key). Other models may require different permissions. For an existing full Compose installation, add the appropriate variables to your private `.env` and recreate the workspace service. The agent-only variables are `SAT_AGENT_OPENAI_API_KEY`, `SAT_AGENT_ANTHROPIC_API_KEY`, `SAT_AGENT_GEMINI_API_KEY`, `SAT_AGENT_MOONSHOT_API_KEY`, `SAT_AGENT_XAI_API_KEY`, `SAT_AGENT_ZAI_API_KEY` and `SAT_AGENT_OPENROUTER_API_KEY`. These keys stay in the workspace service. Each model choice identifies the workspace or additional key used. If you remove an additional key, SAT will never switch the assignment to a workspace key for the same model. Choose ChatGPT plan as the primary connection if you want to use both a subscription and additional API providers.
 
 1. In **Agents**, create a role and select **Provider and model**. A specific selection runs through Lightweight and replies directly. Workspace default preserves the existing handoff to the main agent.
@@ -98,7 +100,9 @@ Run `node qualification/browser-build.mjs` with Playwright installed to check th
 
 In the self-hosted alpha, enable actions in Chat and try “Start Imagine with a square illustration of an orchard.” Imagine calls your image provider directly. Open **Recent runs** to view the PNG.
 
-In hosted Imagine, you can start with a template, reuse cast members and products across scenes, and connect steps in graph editors to create images and videos.
+Open **Assets** to save cast, scenes and props with notes and reference stills. You can also save a generated image from **Generations**. Each asset holds up to 12 stills, 5 MB each and 12 MB total. Back up the workspace database to retain the library.
+
+Use **Graph** to arrange steps, save a graph or export JSON. Review the resulting text in Composer before generating. The self-hosted workspace sends text descriptions to the image provider. Storing stills does not send them to the provider or train a model. A saved graph is a draft and does not automatically execute a sequence of paid jobs.
 
 ## Work and automations
 

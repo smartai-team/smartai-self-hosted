@@ -3,6 +3,7 @@ import {markdown} from "./memory-document.mjs";
 import { buildRecords, buildForm } from "./build-records.mjs";
 import {chatMemory} from "./chat-memory.mjs";
 import {oauthClients} from "./oauth.mjs";
+import {imagineLibrary} from "./imagine-library.mjs";
 import {project} from "./project.mjs";
 import { availableModels } from "../dist/runtime/direct.js";
 import { chatActions } from "./chat-actions.mjs";
@@ -73,6 +74,7 @@ export function startWorkspace(env = process.env) {
   const operations = workspaceOperations(workspace.db);
   const oauth=oauthClients(workspace.db,env);
   const records = buildRecords(workspace);
+  const library=imagineLibrary(workspace.db);
   const files=project(workspace.db);
   const memory=chatMemory(workspace.db);
   const reviews = chatActions(workspace.db,def=>available(def));
@@ -93,6 +95,7 @@ export function startWorkspace(env = process.env) {
     const field=key+"_API_KEY";
     if(env["SAT_AGENT_"+field])agentEnv[field]=env["SAT_AGENT_"+field];
   }
+  const additionalIds=new Set(availableModels(agentEnv).models.filter(m=>m.configured).map(m=>m.id));
   const apiAgents=createRuntimeRouter(env,fetch,countTokens);
   const extraAgents=createRuntimeRouter(agentEnv,fetch,countTokens);
   const choices = () => [
@@ -282,6 +285,14 @@ export function startWorkspace(env = process.env) {
         const {runtime,modelId}=workspace.settings();
         return reply(200,runtime==="lightweight"&&modelId?memory.read(modelId):null);
       }
+      if(req.method==="GET"&&path==="/api/imagine/library")return reply(200,library.read());
+      if(req.method==="GET"&&path.startsWith("/api/imagine/assets/")){
+        const parts=path.split("/");
+        const file=parts.length===7 && parts[5]==="images" && uuid.test(parts[4]) && uuid.test(parts[6]) && library.still(parts[4],parts[6]);
+        if(!file)return reply(404,{error:"STILL_NOT_FOUND"});
+        res.writeHead(200,{"Content-Type":file.mime,"Cross-Origin-Resource-Policy":"same-origin"});
+        return res.end(file.bytes);
+      }
       if(req.method==="GET"&&path==="/api/project")return reply(200,files.list());
       if(req.method==="GET"&&path==="/api/project/file"){
         try{return reply(200,files.get(new URL(req.url,"http://localhost").searchParams.get("path"))??null)}
@@ -334,19 +345,33 @@ export function startWorkspace(env = process.env) {
       if (req.method === "GET" && path === "/api/workspace") {
         const feature = new URL(req.url, "http://localhost").searchParams.get("feature");
         const builds = feature === "build";
+        const agent=new URL(req.url,"http://localhost").searchParams.get("agent");
+        if(agent!==null && (feature!==null || (agent!=="main" && !uuid.test(agent))))
+          return reply(400,{error:"INVALID_AGENT"});
+        const custom=agent!==null && agent!=="main";
+        const scope=custom?"WHERE feature='delegation' AND json_extract(operation,'$.id')=? ":
+          agent==="main"?"WHERE feature='chat' ":builds?"WHERE feature='build' ":"";
         const runs = workspace.db
           .prepare(
             "SELECT id,feature,runtime,prompt,status,error,json_extract(operation,'$.agentModel') AS agentModel FROM runs " +
               (feature === "imagine" ? "WHERE feature='imagine' ORDER BY rowid DESC" :
-                (builds ? "WHERE feature='build' " : "") + "ORDER BY rowid DESC LIMIT 50"),
+                scope + "ORDER BY rowid DESC LIMIT 50"),
           )
-          .all();
+          .all(...(custom?[agent]:[]));
         return reply(200, {
           ...workspace.settings(),
+          ...(agent!==null?{scopedAgent:agent}:{}),
           direct:directModels(),
+          // The settings directory shows all supported providers. Agent-only
+          // credentials cannot become a workspace default or a plan fallback.
+          ...(new URL(req.url,"http://localhost").searchParams.get("directory")==="1" ? {
+            providerDirectory: availableModels(env).models.map(({id,configured})=>({
+              id,configured,additional:additionalIds.has(id)
+            })),
+          } : {}),
           plan:plan ? {connected:plan.models().length>0} : undefined,
           options: options(),
-          restartable: workspace.db
+          restartable: agent!==null ? [] : workspace.db
             .prepare(
               "SELECT id,feature,runtime,prompt FROM runs WHERE status='running' AND feature NOT IN ('imagine','agent') AND (feature!='build' OR json_extract(operation,'$.buildBase') IS NULL) AND runtime!=(SELECT runtime FROM settings WHERE singleton=1) ORDER BY rowid",
             )
@@ -412,6 +437,8 @@ export function startWorkspace(env = process.env) {
           "/api/oauth/begin","/api/oauth/disconnect",
           "/api/plan/begin","/api/plan/disconnect",
           "/api/project/save","/api/project/delete",
+          "/api/imagine/assets/save","/api/imagine/assets/delete",
+          "/api/imagine/graphs/save","/api/imagine/graphs/delete",
           "/api/runtime",
           "/api/chat/review","/api/chat/memory",
           "/api/sms/inbound",
@@ -450,7 +477,8 @@ export function startWorkspace(env = process.env) {
       const chunks = [];
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : path==="/api/project/save"?400000:path==="/api/operations/save"?160000:32000))
+        if (size > (path === "/api/imagine/assets/save" ? 17*1024*1024 :
+          path === "/api/imagine/graphs/save" ? 256*1024 : path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : path==="/api/project/save"?400000:path==="/api/operations/save"?160000:32000))
           return reply(413, { error: "REQUEST_TOO_LARGE" });
         chunks.push(chunk);
       }
@@ -462,6 +490,10 @@ export function startWorkspace(env = process.env) {
       }
       if (!body || typeof body !== "object")
         return reply(400, { error: "INVALID_REQUEST" });
+      if(path.startsWith("/api/imagine/")){
+        const [, , , bucket, action]=path.split("/");
+        return reply(...library.write(bucket,action,body));
+      }
       if(path==="/api/plan/begin" || path==="/api/plan/disconnect"){
         if(!plan || req.headers.host!==localHost || req.headers.origin!=="http://"+localHost)
           return reply(403,{error:"LOCAL_ONLY"});

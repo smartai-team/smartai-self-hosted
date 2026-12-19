@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AgentDetail } from "./Detail";
 import { AgentList } from "./AgentList";
 import { AgentTabs, normalizeAgentsTab, type AgentsTab } from "./AgentTabs";
 import { TeamsPanel } from "./TeamsPanel";
@@ -114,16 +115,24 @@ export function Agents() {
     }
     window.addEventListener("sat:agents-updated", refresh);
     window.addEventListener("focus", load);
+    window.addEventListener("sat:task-saved", load);
     void load();
     return () => {
       controller?.abort();
       window.removeEventListener("sat:agents-updated", refresh);
       window.removeEventListener("focus", load);
+      window.removeEventListener("sat:task-saved", load);
     };
   }, []);
   const openCreate = () => setEditor({kind: "team", revision: 0, id: crypto.randomUUID(), name: "", body: "", memberIds: []});
   if (error && !data) return <p role="alert">Couldn’t load agents. <button className="underline" onClick={() => location.reload()}>Reload</button></p>;
   if (!data) return <p role="status">Loading agents…</p>;
+  const detail = new URLSearchParams(location.search).get("agent");
+  if(detail!==null){
+    const agent = data.agents.find(row=>row.id===detail);
+    if(!agent)return <section><a href="/agents">Back to agents</a><p role="alert">Agent unavailable. Check the roster for changes.</p></section>;
+    return <AgentDetail agent={agent} roster={data} stale={error}/>;
+  }
   return <section className="agents-page atelier-theme space-y-4">
     <h1 className="sr-only">Agents</h1>
     {error && <p role="alert">Couldn’t refresh agents. <button className="underline" onClick={() => window.dispatchEvent(new Event("sat:agents-updated"))}>Retry</button></p>}

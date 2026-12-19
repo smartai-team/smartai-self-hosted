@@ -6,6 +6,8 @@ import {
   CHAT_COMPOSER_SHELL, IMAGINE_COMPOSER_SHELL, IMAGINE_INPUT, IMAGINE_TABS,
 } from "./CloudComposer";
 
+import { ImaginePanel } from "../imagine";
+import type { EditorProps } from "../imagine/library";
 import { mountGallery } from "./imageGallery";
 import { messageClass, chatInputClass } from "./messagePresentation";
 
@@ -25,6 +27,8 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
     createRoot(picker).render(<BuildPicker />);
   }
   if (imagine) {
+    const panel = createRoot(document.getElementById("imagine-library")!);
+    Object.assign(window,{satImaginePanel:(props:EditorProps)=>panel.render(<ImaginePanel {...props}/>)});
     document.getElementById("imagine-tabs")!.className = IMAGINE_TABS;
     document.getElementById("prompt")!.className = IMAGINE_INPUT;
   }

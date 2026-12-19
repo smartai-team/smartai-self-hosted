@@ -93,3 +93,18 @@ main:has(#automation-header:not(:empty)) #overview-heading{margin:0}
 #model-panel:has(#provider-directory:not(:empty)) #setup-title{display:none}
 #model-panel:has(#provider-directory:not(:empty)) #plan{font-size:.875rem;color:var(--atelier-text-muted)}
 #model-panel:has(#provider-directory:not(:empty)) #plan .plan-usage{display:inline-block;margin-left:.5rem}
+
+#workspace.sat-library-open > :not(.heading,#imagine-library){display:none!important}
+main:has(.sat-library-open) #model-panel.sat-connect-banner{display:none}
+#workspace:has(#imagine-tabs:not([hidden])) .heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#workspace #imagine-tabs{flex-wrap:wrap;max-width:100%;row-gap:.25rem}
+@media(max-width:480px){
+ #workspace #imagine-tabs{width:100%;justify-content:space-evenly}
+ #workspace #imagine-tabs button{padding:.5rem .375rem;font-size:.72rem}
+}
+#workspace #imagine-tabs button{border-radius:999px}
+#provider-directory section{cursor:default}
+#provider-directory section button{width:100%}
+#provider-directory section>div:first-child{flex-wrap:wrap}
+#provider-directory section>div:first-child>div:first-child{flex:1 1 10rem}
+#provider-directory :is(button,a){overflow-wrap:anywhere}

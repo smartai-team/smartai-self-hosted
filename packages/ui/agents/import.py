@@ -94,7 +94,7 @@ row = re.sub(r'<AgentAvatar agentId=\{a.id\} .*?size=', '<AgentAvatar agentId={a
 row = row.replace('@${a.id}', '@${a.handle}').replace('@{a.id}', '@{a.handle}')
 row = re.sub(r'title=\{`@.*?\}', 'title={`@${a.handle}', row)
 row = row.replace('${a.sessionsCount ? ` · ${a.sessionsCount} session${a.sessionsCount === 1 ? "" : "s"}` : ""}', ' · ${a.model}')
-row = row.replace('onOpenSidebar(a.id)', 'openChat(a.id)')
+row = row.replace('onOpenSidebar(a.id)', 'openAgent(a.id)')
 row = row.replace('if (event.key === "Enter"', 'if (event.target !== event.currentTarget) return;\n          if (event.key === "Enter"')
 row = row.replace('if (!a.connected) return { label: "Not connected"', 'if (!a.connected) return { label: "Model unavailable"')
 row = row.replace('Working on ', 'Assigned to ')
@@ -116,7 +116,7 @@ roster = '''import { useEffect, useMemo, useRef, useState } from "react";
 import { PillDropdownSelect, type PillDropdownOption } from "../components/ui";
 import { OverlaySnakeRing, PingSnakeRing } from "./PingSnakeRing";
 import { AgentAvatar } from "./AgentAvatar";
-import { AgentMenu, AgentLinks, openChat, type AgentItem } from "./adapter";
+import { AgentMenu, AgentLinks, openAgent, type AgentItem } from "./adapter";
 ''' + part(a, 'import {\n  browseAgentRoster', 'type AgentsResp').replace('../lib/', './') + part(a, 'type AgentActivity', 'function resolveAgentAvatarUrl') + part(a, 'const AGENT_ROSTER_SORT_OPTIONS', 'type OptionalCapability') + part(a, 'function agentDisplayName', 'function pickAgentActivity').replace('agent.id', 'agent.handle')
 time = source('lib/taskActivityUi.tsx')
 roster += re.search(r'export function formatTaskLastSeen.*?\n\}', time, re.S)[0] + '\n'
@@ -166,7 +166,7 @@ save('AgentsOrgChart.tsx', '''import { type PointerEvent, useEffect, useMemo, us
 import { PillDropdownSelect } from "../components/ui";
 import { AgentAvatar } from "./AgentAvatar";
 import { fitOrgChart, orgChartOffset, clampOrgChartPan, zoomOrgChartAt } from "./orgChartViewport";
-import { chatUrl, openChat, type AgentItem } from "./adapter";
+import { detailUrl, openAgent, type AgentItem } from "./adapter";
 
 const HUMAN_ID = "human";
 type AgentSummary = AgentItem & { type?: string; starterTeamRoot?: boolean };
@@ -174,7 +174,7 @@ function displayLabel(id: string, meta?: AgentSummary) {
   return meta?.handle ?? id;
 }
 function linkForId(id: string) {
-  return id === HUMAN_ID ? null : chatUrl(id);
+  return id === HUMAN_ID ? null : detailUrl(id);
 }
 ''' + part(chart, 'const MAX_CHART_ZOOM', 'function nowIso') + part(chart, 'function displayNameForAgent', 'function linkForId') + '''
 export function AgentsOrgChart({rows}: {rows: AgentItem[]}) {
@@ -185,7 +185,7 @@ export function AgentsOrgChart({rows}: {rows: AgentItem[]}) {
   }), [rows]);
 ''' + part(chart, '  const chartViewportRef', '  async function reloadAll') + part(chart, '  const fitScale', '  function startCreateAgentFlow').replace('[tree, selectedAgentId]', '[tree]') + '''
   const renderedRoots = useMemo(() => tree.roots.map(id =>
-    <OrgChartNode key={id} id={id} kidsBy={tree.kidsBy} metaById={agentMetaById} onCardClick={openChat} />
+    <OrgChartNode key={id} id={id} kidsBy={tree.kidsBy} metaById={agentMetaById} onCardClick={openAgent} />
   ), [tree, agentMetaById]);
   return (
 ''' + chartUI + '''  );
@@ -195,10 +195,10 @@ export function AgentsOrgChart({rows}: {rows: AgentItem[]}) {
 
 save('TeamNameHeading.tsx', source('components/TeamNameHeading.tsx'))
 cards = source('components/TeamCardStructure.tsx')
-cards = part(cards, 'export type TeamCardAgent').replace('<Link to={`/agents/${encodeURIComponent(id)}`}', '<a href={agent ? chatUrl(id) : undefined}')
+cards = part(cards, 'export type TeamCardAgent').replace('<Link to={`/agents/${encodeURIComponent(id)}`}', '<a href={agent ? detailUrl(id) : undefined}')
 cards = cards.replace('<Link to=', '<a href=').replace('</Link>', '</a>').replace('agentId={id}', 'agentId={agent?.role || id}')
 save('TeamCardStructure.tsx', '''import { AgentAvatar } from "./AgentAvatar";
-import { chatUrl } from "./adapter";
+import { detailUrl } from "./adapter";
 
 type OrgDoc = { nodes: Record<string,{parent:string|null}> };
 ''' + part(source('lib/teamCardStructure.ts'), '/** Keep every member', 'export function teamSecretAccess') + cards)
@@ -228,6 +228,34 @@ export function TeamsPanel({teams, agents, openEdit, openCreate, renameTeam}: {
 ''')
 if len(styles) != 1 or '${' in styles[0]:
     raise SystemExit('Review Teams styles')
+# Cloud's detail header, navigation contract and overview panels, without hosted writes.
+save('agentSubviews.ts',source('lib/agentSubviews.ts'))
+detail=source('components/AgentDetail.tsx')
+identity=part(detail,"  const showWorkingSnake =", "  return (\n    <main")
+identity=swap(identity,'        name={displayName}', '        size="md"')
+identity=swap(identity,'agentDisabled ? (', 'displayName && displayName.toLowerCase()')
+header=part(detail,'      <header className="shrink-0 space-y-2">','          <div ref={menuRef}')
+header=header.replace('<Link','<a').replace('to="/agents"','href={back}').replace('</Link>','</a>')
+tabs=part(detail,'      <div className="flex min-h-9 min-w-0 shrink-0 items-center gap-2">','      {modalSheet === "config" ?')
+tabs=tabs.replace('key={t.id}', 'key={t.id} aria-pressed={pageSubview===t.id}')
+overview=source("components/AgentOverviewTab.tsx")
+save('DetailChrome.tsx',"""import type { ReactNode } from "react";
+import { AgentAvatar } from "./AgentAvatar";
+import { PingSnakeRing } from "./PingSnakeRing";
+import { AGENT_SUBVIEW_TABS, AGENT_CHAT_TOOLBAR_SLOT_ID, type AgentPageSubview } from "./agentSubviews";
+export function DetailHeader({agentId,displayName,isWorking,pageSubview,setSubview,openSheet,actions,back}:{
+ agentId:string; displayName:string; isWorking:boolean; pageSubview:AgentPageSubview; setSubview:(page:AgentPageSubview)=>void;
+ openSheet:(id:"edit")=>void;actions:ReactNode;back:string;
+}){
+ const chatLayout=pageSubview==="chat";
+"""+identity+"  return <>\n"+header+
+"""          {actions}
+        </div>
+      </header>
+"""+tabs+"  </>\n}\n"+
+part(overview,'const PILL_SECONDARY','const SKILL_CHIP_ASSIGNED').replace('const ', 'export const ')+
+part(overview,'const SKILL_CHIP_WORKSPACE','const OVERVIEW_TASK_LIMIT').replace('const ', 'export const ')+
+part(overview,'function AgentOverviewWidget','function AgentOverviewTaskList').replace('function AgentOverviewWidget','export function AgentOverviewWidget'))
 save('styles.css', styles[0] + '''
 @media (prefers-reduced-motion: reduce) {
   .agents-page [class*="teams-"], .agents-page [class*="ping-snake"] { animation: none !important; }
@@ -237,7 +265,7 @@ save('styles.css', styles[0] + '''
   .agents-page .teams-empty-enter-1 > div.relative { width: 500px; zoom:.49; }
 }
 ''')
-files["styles.css"] += (target / "dialogs.css").read_text()
+files["styles.css"] += (target / "dialogs.css").read_text() + (target / "detail.css").read_text()
 for name, content in files.items():
     path = target / name
     if '--check' in sys.argv:

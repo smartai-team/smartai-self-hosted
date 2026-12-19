@@ -1,5 +1,5 @@
 import { AgentAvatar } from "./AgentAvatar";
-import { chatUrl } from "./adapter";
+import { detailUrl } from "./adapter";
 
 type OrgDoc = { nodes: Record<string,{parent:string|null}> };
 /** Keep every member visible, even when a saved org chart contains a cycle. */
@@ -37,7 +37,7 @@ export function TeamCardStructure({ members, lead, agents, org, error }: {
     const externalParent = parent && !members.includes(parent) ? parent : null;
     const children = tree.children(id);
     return <li key={id} className="flex min-w-[150px] flex-col items-center">
-      <a href={agent ? chatUrl(id) : undefined} className="group flex w-44 flex-col items-center gap-2 rounded-xl px-3 py-2 text-center text-[color:var(--atelier-text)] transition-colors hover:bg-[color:var(--atelier-hover-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400">
+      <a href={agent ? detailUrl(id) : undefined} className="group flex w-44 flex-col items-center gap-2 rounded-xl px-3 py-2 text-center text-[color:var(--atelier-text)] transition-colors hover:bg-[color:var(--atelier-hover-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400">
         <span className={id === lead ? 'rounded-full p-1 ring-2 ring-indigo-400/40 ring-offset-4 ring-offset-[color:var(--atelier-surface)]' : 'rounded-full p-1'}><AgentAvatar agentId={agent?.role || id} size={depth ? 'lg' : 'xl'} /></span>
         <span className="w-full min-w-0">
           <span className="block truncate text-sm font-semibold">{agent?.name || id}</span>

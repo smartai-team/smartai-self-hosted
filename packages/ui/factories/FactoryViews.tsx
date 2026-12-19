@@ -3,6 +3,7 @@ import { AgentAvatar } from "../agents/AgentAvatar";
 import { TaskActivityIcon } from "../TaskActivityIcon";
 import type { RecordItem } from "../collections";
 import { columns } from "../tasks/localTask";
+import { CompletionHistory, FloorActions, FloorTabs, LocalWorkflow, assigneeHandles } from "./LocalFloor";
 
 const approvalLevels = {
   l1: { label: "L1 · Human review", detail: "A human reviews every completed run." },
@@ -34,6 +35,7 @@ export function Metrics({ tickets }: { tickets: RecordItem[] }) {
     <div className="sf-metric"><span>To do</span><strong>{todo}</strong></div>
     <div className="sf-metric"><span>In review</span><strong>{review}</strong></div>
     <div className="sf-metric"><span>Blocked</span><strong>{blocked}</strong></div>
+    <CompletionHistory tickets={tickets} />
   </div>;
 }
 
@@ -47,7 +49,7 @@ export function FactoryCards({ factories }: { factories: {
           <div className="sf-factory-top"><span className="sf-state">{approvalLevels.l1.label}</span><span className="sf-state">{schedule}</span></div>
           <h3>{item.name}</h3><p>{item.objective || item.steps?.map(step => step.name).join(" → ")}</p>
           <div className="mt-3 flex">
-            <AgentStack ids={["main"]} />
+            <AgentStack ids={["main", ...(item.steps ?? []).map(step => step.agent)]} />
           </div>
           <div className="sf-factory-bottom"><span>{tickets.filter(ticket => ticket.status === "done").length} of {tickets.length} tickets done</span><strong>Open floor ↗</strong></div>
         </a>;
@@ -55,23 +57,25 @@ export function FactoryCards({ factories }: { factories: {
   </>;
 }
 
-export function FloorHeader({ factory }: { factory: RecordItem }) {
+export function FloorHeader({ factory, entries }: { factory: RecordItem; entries: RecordItem[] }) {
   const titleClassName = "text-4xl font-bold tracking-tight [color:var(--atelier-text)]";
   return (
       <header className="mb-4 space-y-2">
         <div><a className="atelier-pill-button atelier-pill-secondary" href="/factories">← Back to factories</a></div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className={titleClassName + " min-w-0 [overflow-wrap:anywhere]"}>{factory.name}</h1>
-          <a href="#saved-title" className="sf-button">Workflow ↓</a>
+          <FloorActions />
         </div>
         {factory.objective && <p>{factory.objective}</p>}
+        <FloorTabs factory={factory} entries={entries} />
       </header>
   );
 }
 
-export function TicketList({ factory, linked }: { factory: RecordItem; linked: RecordItem[] }) {
+export function TicketList({ factory, linked, entries }: { factory: RecordItem; linked: RecordItem[]; entries: RecordItem[] }) {
   const taskLink = (id: string) => "/tasks?task=" + encodeURIComponent(id);
-  return <section className="sf-card sf-panel sf-workspace-tickets" aria-labelledby="sf-runtime-tickets">
+  return <><LocalWorkflow key={factory.revision} factory={factory} entries={entries} />
+  <section className="sf-card sf-panel sf-workspace-tickets" aria-labelledby="sf-runtime-tickets">
     <div className="sf-section-heading">
       <h2 id="sf-runtime-tickets">Factory tickets</h2>
       <a className="sf-button sf-add-task" aria-label="Add a task" href={"/tasks?new=1&factory=" + encodeURIComponent(factory.id)}>＋</a>
@@ -80,10 +84,10 @@ export function TicketList({ factory, linked }: { factory: RecordItem; linked: R
     <ul className="sf-linked-tickets sf-runtime-tickets">{linked.map(ticket => {
       const status = columns.find(column => column.value === ticket.status)?.label ?? ticket.status;
       return <li key={ticket.id}>
-        <a className="sf-ticket-title" href={taskLink(ticket.id)}><span className="sf-ticket-icon"><TaskActivityIcon status={ticket.status} /></span><strong>{ticket.name}</strong></a>
+        <a className="sf-ticket-title" href={taskLink(ticket.id)}><span className="sf-ticket-icon"><TaskActivityIcon status={ticket.status} /></span><strong>{ticket.name}</strong><AgentStack ids={assigneeHandles(ticket, entries)}/></a>
         <span className="sf-ticket-status">{status}</span>
       </li>;
     })}</ul>
     <p>Runs use the brief below. Ticket status is tracked manually.</p>
-  </section>;
+  </section></>;
 }

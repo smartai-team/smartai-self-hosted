@@ -505,7 +505,7 @@ async function load() {
   if(isFactory) {
     window.dispatchEvent(new CustomEvent("sat:factories",{detail:data}));
     $("saved-title").hidden=!selected;
-    $("saved-title").textContent="Workflow";
+    $("saved-title").textContent="Run and schedule";
   }
   const previous=$("agent-model").value;
   $("agent-model").replaceChildren(new Option("Workspace default",""),...(data.agentModels||[]).map(m=>new Option(m.label,m.id)));
@@ -533,6 +533,7 @@ async function load() {
       button("Edit", () => edit(row)),
       button("Delete", () => deleteOperation(row)),
     );
+    if(isFactory)block.querySelector("button").setAttribute("data-factory-edit","");
     if(row.kind==="delegation"){
       const role=document.createElement("p");role.textContent="@"+row.agent+" · "+modelLabel(row.agentModel)+" · "+row.instructions;title.after(role);
     }

@@ -171,7 +171,7 @@ export function Files(){
                 <ViewIcon name={layout}/>{layout==="grid"?"Grid":"List"}
               </button>)}
           </div>
-          <span className="text-xs text-[color:var(--atelier-text-muted)]">{entries.length} items</span>
+          <span className="text-xs text-[color:var(--atelier-text-muted)]">{entries.length} {entries.length===1?"item":"items"}</span>
         </>}
       </div>
     </div>

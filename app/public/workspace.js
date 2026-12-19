@@ -3,7 +3,23 @@ import { showBuild } from "./build.js";
 const $ = (id) => document.getElementById(id);
 const memory=setupMemory(api);
 let state;
-let showHistory = false;
+const imagineTabs={composer:"composer-tab",generations:"history-tab",graph:"graph-tab",assets:"assets-tab"};
+function readImagineTab(){
+  const tab=new URLSearchParams(location.search).get("tab");
+  return Object.hasOwn(imagineTabs,tab)?tab:"composer";
+}
+let surface=readImagineTab();
+let initialRunId;
+function selectSurface(next,runId){
+  if(!state)return;
+  const url=new URL(location.href);
+  if(next==="composer")url.searchParams.delete("tab");
+  else url.searchParams.set("tab",next);
+  if(url.href!==location.href)history.pushState(null,"",url);
+  surface=next;
+  initialRunId=runId;
+  showRuns();
+}
 let providerReady = false;
 let previewOnly = false;
 let monitoring;
@@ -150,7 +166,8 @@ $("disconnect-plan").onclick=async event=>{
 };
 $("plan-ok").onclick=()=>$("plan-welcome").close();
 async function load() {
-  state = await api(["build","imagine"].includes(route) ? "/api/workspace?feature="+route : "/api/workspace");
+  state = await api(["build","imagine"].includes(route) ? "/api/workspace?feature="+route :
+    route==="settings"?"/api/workspace?directory=1":"/api/workspace");
   providerReady = Boolean(state.runtime) && (!state.plan || state.plan.connected === true) &&
     ((!state.plan && state.runtime!=="lightweight") || state.direct.models.some(m=>m.id===state.modelId && m.configured));
   previewOnly = Boolean(state.plan && !state.plan.connected && ["","chat","build","imagine"].includes(route));
@@ -158,7 +175,8 @@ async function load() {
     const directory = $("provider-directory");
     directory.providers = {
       subscription: state.plan ? { connected: !!state.plan.connected } : null,
-      models: state.direct.models.map(({id,configured})=>({id,configured})),
+      planModels: state.plan ? state.direct.models.map(({id})=>id) : [],
+      models: state.providerDirectory ?? state.direct.models,
     };
     directory.dispatchEvent(new Event("providers"));
   }
@@ -173,7 +191,7 @@ async function load() {
   $("workspace").classList.toggle("sat-preview-only",previewOnly);
   $("run-button").disabled=!providerReady;
   $("prompt").readOnly=previewOnly;
-  $("detail").inert=previewOnly;
+  $("detail").inert=previewOnly && route!=="imagine";
   $("setup").hidden = !setup || route==="dashboard";
   $("workspace").hidden = (setup && !previewOnly) || route === "dashboard";
   $("plan-badge").hidden=!state.plan?.connected;
@@ -204,6 +222,11 @@ async function load() {
     if(outcome==="welcome") $("plan-welcome").showModal();
   }
   if (setup) {
+    if(route==="imagine"&&!state.plan){
+      $("workspace").hidden=false;
+      $("prompt").readOnly=true;
+      showRuns();
+    }
     $("setup-title").textContent = state.plan ? "ChatGPT plan" : state.runtime
       ? "Runtime settings"
       : "Choose your runtime";
@@ -256,9 +279,8 @@ async function reviewImagePrompt(prompt){
   const before=field.value;
   if(before && !await window.satConfirm("Replace the current draft with this prompt?"))return;
   if (before!==field.value) return;
-  showHistory=false;
   field.value=prompt;
-  showRuns();
+  selectSurface("composer");
   field.focus();
   field.scrollIntoView({block:"center"});
 }
@@ -272,8 +294,16 @@ function showRuns() {
   $("runs").dataset.page=route;
   if (route === "imagine") {
     $("imagine-tabs").hidden = false;
-    $("composer-tab").setAttribute("aria-pressed",String(!showHistory));
-    $("history-tab").setAttribute("aria-pressed",String(showHistory));
+    const editing=surface==="graph"||surface==="assets";
+    for(const [key,id] of Object.entries(imagineTabs))$(id).setAttribute("aria-pressed",String(surface===key));
+    $("imagine-library").hidden=!editing;
+    $("workspace").classList.toggle("sat-library-open",editing);
+    $("workspace").closest("main").classList.toggle("collection",editing);
+    if(editing){
+      window.satImaginePanel({tab:surface,initialRunId,jobs:state.runs,onDraft:reviewImagePrompt});
+      return;
+    }
+    const showHistory=surface==="generations";
     $("run-form").hidden = $("creation-title").hidden = showHistory;
     $("recent-title").textContent = "Recent Generations";
     $("project-browser").hidden=showHistory||previewOnly;
@@ -400,6 +430,12 @@ async function show(id) {
       el.src = "/api/runs/" + id + "/image";
       box.append(el);
       const download=document.createElement("a");
+      if(route==="imagine"){
+        const save=document.createElement("button");
+        save.textContent="Save to Assets";
+        save.onclick=()=>selectSurface("assets",id);
+        box.append(save);
+      }
       download.href=el.src;download.download="imagine-"+id+".png";download.textContent="Download image";box.append(download);
     }
     const reuse=document.createElement("button");
@@ -530,8 +566,7 @@ function updateActionControl() {
   if (!eligible) $("allow-actions").checked = false;
 }
 
-$("composer-tab").onclick = () => { showHistory = false; showRuns(); };
-$("history-tab").onclick = () => { showHistory = true; showRuns(); };
+for(const [key,id] of Object.entries(imagineTabs))$(id).onclick=()=>selectSurface(key);
 const selected = ["chat","build","imagine","factory"].includes(route) ? route : "chat";
 $("feature").value = selected;
 const labels = {chat:["Chat","Message","Ask your team to work on a task…"],build:["Build","Brief","Describe the page you want to build…"],imagine:["Imagine","Image description","Describe your image…"],factory:["Run a Factory","Brief","What should your team produce?"]};
@@ -625,6 +660,7 @@ load()
   .catch(report);
 
 window.addEventListener("popstate", () => {
+ if(route==="imagine" && state) { surface=readImagineTab(); initialRunId=undefined; showRuns(); }
  const id=new URLSearchParams(location.search).get("run");
  if(id && /^[a-f0-9-]{36}$/i.test(id)) show(id).catch(report);
  else { ++displayRequest; clearTimeout(monitoring); $("detail").replaceChildren(); $("status").textContent=""; }

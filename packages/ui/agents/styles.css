@@ -92,3 +92,32 @@ main.sat-agent-screen :is(#cancel,#agent-run-close), .sat-agent-screen #timers b
 }
 .agents-page .teams-float-d + div { width: auto; white-space: nowrap; top: 0; }
 .agents-page .teams-empty-enter-1 span { font-size: .675rem; }
+main.sat-agent-screen:has(.sat-agent-detail) :is(#timers,#schedules-title),
+main.sat-agent-screen:has(.sat-agent-detail) > #work-context {display:none}
+.sat-agent-detail .sat-agent-chat{min-height:clamp(20rem,calc(100dvh - 16rem),66rem)}
+.sat-agent-detail .sat-agent-chat .chat-message-bubble{max-width:90%;width:fit-content;contain:none;overflow-wrap:anywhere}
+.sat-agent-detail .sat-user-chat-bubble{align-self:flex-end}
+.sat-agent-detail .sat-agent-chat textarea{resize:vertical}
+.sat-agent-detail .sat-agent-chat button:disabled{cursor:default;opacity:.5}
+.sat-agent-detail .agent-overview-dashboard .widget-recent-task-row{color:var(--atelier-text)}
+.sat-agent-detail>header>div>div:first-child>a{white-space:nowrap}
+@media(max-width:640px){
+ .sat-agent-detail>header>div>div:first-child{gap:.25rem}
+ .sat-agent-detail>header>div>div:first-child>a{font-size:.75rem}
+ .sat-agent-detail .agent-automations .runtime-empty-enter-1{container-type:inline-size;overflow:hidden}
+}
+
+.sat-agent-detail .sat-agent-chat form button[type=submit]{flex-shrink:0}
+.sat-agent-detail .agent-overview-panel h2{font-family:var(--mc-font-body)}
+@media(max-width:640px){
+ .sat-agent-detail .sat-agent-chat>div:first-child span{flex-basis:100%}
+ .sat-agent-detail .sat-agent-chat>div:first-child select{min-width:0;flex:1}
+}
+@media(prefers-reduced-motion:reduce){
+ .sat-agent-detail [class*="pulses-"],.sat-agent-detail [class*="ping-snake"]{animation:none!important}
+}
+/* Keep all four destinations discoverable without horizontal scrolling. */
+@media(max-width:639px){
+ .sat-agent-detail>header+div>div:has(.agent-pill-tab-active){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
+ .sat-agent-detail>header+div button[aria-pressed]{width:100%;padding:.55rem .25rem;font-size:.8125rem;white-space:normal}
+}

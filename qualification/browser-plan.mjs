@@ -117,6 +117,12 @@ try{
   assert.equal(state.calls,3);
   const directory=page.locator("#provider-directory");
   await directory.getByText("OpenAI plan (Codex)").waitFor();
+  for (const label of ["Claude Code","Anthropic","Google Gemini","OpenAI","Kimi","Grok","Z.ai","OpenRouter"]) {
+    await directory.getByText(label==="Claude Code"?label:label+" API Key",{exact:true}).waitFor();
+  }
+  await directory.locator("section").filter({hasText:"Anthropic API Key"}).getByRole("button",{name:"Setup instructions"}).click();
+  await page.getByRole("dialog").getByText("SAT_AGENT_ANTHROPIC_API_KEY").waitFor();
+  await page.getByRole("button",{name:"Done",exact:true}).click();
   for (const layout of ["List","Grid"]) {
     await directory.getByRole("button",{name:layout,exact:true}).click();
     await directory.locator("#connect-plan").waitFor();

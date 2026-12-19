@@ -297,7 +297,7 @@ export function FactoryOverview() {
   return (
     <div className="sf-shell sf-runtime">
       {active ? (
-        <FloorHeader factory={active} />
+        <FloorHeader factory={active} entries={data.entries} />
       ) : (
         <FactoryHeading
           onCreate={() => window.dispatchEvent(new Event("sat:new-factory"))}
@@ -305,7 +305,7 @@ export function FactoryOverview() {
       )}
       <Metrics tickets={visible} />
       {active ? (
-        <TicketList factory={active} linked={visible} />
+        <TicketList factory={active} linked={visible} entries={data.entries} />
       ) : (
         <>
           <FactoryCards factories={factories.map((item) => {

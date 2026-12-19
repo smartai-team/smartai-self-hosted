@@ -80,9 +80,12 @@ try {
   await directory.getByRole("button",{name:"List",exact:true}).click();
   assert.equal(await directory.locator("section").count(),0);
   await directory.getByRole("button",{name:"Grid",exact:true}).click();
-  assert.equal(await directory.locator("section").count(),7);
+  assert.equal(await directory.locator("section").count(),9);
+  await directory.getByRole("button",{name:"Sign-in instructions"}).click();
+  await page.getByRole("dialog",{name:"Claude Code"}).getByText("claude auth login").waitFor();
+  await page.getByRole("button",{name:"Done",exact:true}).click();
   await directory.locator("section").filter({hasText:"Anthropic API Key"}).getByRole("button",{name:"Configure"}).click();
-  await page.getByRole("dialog").getByText("ANTHROPIC_API_KEY").waitFor();
+  await page.getByRole("dialog").getByText("ANTHROPIC_API_KEY",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Done",exact:true}).click();
   await page.check('input[value="lightweight"]');
   await page.selectOption("#direct-model", "anthropic/claude-sonnet-5-5");

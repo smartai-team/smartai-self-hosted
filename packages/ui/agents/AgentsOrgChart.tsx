@@ -2,7 +2,7 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { PillDropdownSelect } from "../components/ui";
 import { AgentAvatar } from "./AgentAvatar";
 import { fitOrgChart, orgChartOffset, clampOrgChartPan, zoomOrgChartAt } from "./orgChartViewport";
-import { chatUrl, openChat, type AgentItem } from "./adapter";
+import { detailUrl, openAgent, type AgentItem } from "./adapter";
 
 const HUMAN_ID = "human";
 type AgentSummary = AgentItem & { type?: string; starterTeamRoot?: boolean };
@@ -10,7 +10,7 @@ function displayLabel(id: string, meta?: AgentSummary) {
   return meta?.handle ?? id;
 }
 function linkForId(id: string) {
-  return id === HUMAN_ID ? null : chatUrl(id);
+  return id === HUMAN_ID ? null : detailUrl(id);
 }
 const MAX_CHART_ZOOM = 3;
 
@@ -175,7 +175,7 @@ export function AgentsOrgChart({rows}: {rows: AgentItem[]}) {
 
 
   const renderedRoots = useMemo(() => tree.roots.map(id =>
-    <OrgChartNode key={id} id={id} kidsBy={tree.kidsBy} metaById={agentMetaById} onCardClick={openChat} />
+    <OrgChartNode key={id} id={id} kidsBy={tree.kidsBy} metaById={agentMetaById} onCardClick={openAgent} />
   ), [tree, agentMetaById]);
   return (
         <div className="space-y-3">

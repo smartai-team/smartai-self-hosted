@@ -306,7 +306,7 @@ try {
   );
   await go("/chat?agent=" + setupId);
   await page.route(
-    "**/api/workspace",
+    "**/api/workspace?directory=1",
     async (route) => {
       const result = await route.fetch();
       await route.fulfill({
