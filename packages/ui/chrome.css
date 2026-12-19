@@ -1,0 +1,26 @@
+.sat-account{position:relative;flex-shrink:0;padding-top:10px;border-top:1px solid var(--atelier-border)}
+#navigation .sat-account>button{display:flex;width:100%;margin-inline:0;gap:13px;align-items:center;text-align:left;min-height:48px}
+.sat-account>button b{border-radius:100%;background:var(--atelier-primary-soft);color:var(--atelier-text);display:grid;place-items:center;width:24px;height:24px;font-size:12px}
+.sat-account small{display:block;font-size:12px;font-weight:400;opacity:.75}
+#navigation .sat-account [role=menu]{position:absolute;left:0;bottom:calc(100% + 4px);max-width:calc(100vw - 32px)}
+.sat-account label:focus-within{outline:2px solid var(--atelier-primary)}
+@media(min-width:768px){[data-compact=true] .sat-account>button span{display:none}}
+#catalog .sat-catalog-search{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px}
+#catalog .sat-catalog-search input{flex:1 1 200px;border-radius:99px;padding-inline:18px}
+#catalog .sat-connector-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));margin-top:24px;padding-bottom:2rem}
+#catalog .sat-connector-grid>section{background:var(--atelier-surface);border-color:var(--atelier-border);color:var(--atelier-text)}
+#settings-tabs:not(:empty){margin-bottom:24px}
+#appearance section>div>h2{margin-top:4px}
+#model-panel #runtime-form{background:var(--atelier-surface);border:1px solid var(--atelier-border);border-radius:14px}
+#model-panel #choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:12px}
+#model-panel #choices legend{font-weight:600;padding-bottom:12px}
+#model-panel #choices label{margin:0;padding:16px;background:var(--atelier-bg);border-radius:14px}
+#model-panel #choices label small{margin-top:8px;line-height:1.5}
+#model-panel #choices label:has(:disabled){cursor:default}
+#board article[draggable=true]{user-select:none;-webkit-user-select:none}
+
+#navigation .sat-account [aria-current]{color:var(--atelier-primary-strong);background:var(--atelier-surface)}
+#navigation .sat-account [role=menuitem]:focus-visible{outline:2px solid var(--atelier-primary)}
+[data-theme=dark] #navigation .sat-account [aria-current]{color:var(--atelier-text)}
+#settings-tabs [aria-pressed=false],#automation-header [aria-selected=false]{color:var(--atelier-text);background:var(--atelier-surface);border-color:var(--atelier-border)}
+@media(min-width:768px){[data-compact=true] #navigation .sat-account>button{justify-content:center;padding-inline:0}}

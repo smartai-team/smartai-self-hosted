@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Dialog,
   fresh,
   params,
   type RecordItem,
@@ -11,36 +10,20 @@ import {
   EmptyBoard,
   EmptyCalendar,
 } from "./components/CollectionViews";
-import {
-  TaskFormStepIndicator,
-  TaskFormStepPanel,
-  type TaskFormStep,
-} from "./components/TaskFormProgressiveSteps";
-import { TaskDatePicker } from "./components/TaskDatePicker";
+import { ProjectCard, ProjectEditor } from "./tasks/ProjectsPanel";
+import { CalendarTab } from "./tasks/CalendarTab";
+import { TaskList } from "./tasks/TaskList";
+import { TaskCreateModal } from "./tasks/TaskCreateModal";
+import { columns, taskAssignees, taskFactories, taskDirectory } from "./tasks/localTask";
 import {
   taskCalendarDateKey,
-  taskDateFromDueAt,
   taskDueAtFromDate,
-  shiftTaskCalendarMonth,
 } from "./lib/taskDueDate";
 import { PillDropdownSelect } from "./components/ui";
 import { MC_CTA_PRIMARY_PILL as primary } from "./lib/mcCtaClasses";
-import {
-  DISPLAY_COLUMNS,
-  taskColumnAccentClassName,
-} from "./lib/taskBoardDisplayColumns";
+import { BoardCard, BoardColumn, EmptyTaskList, EmptyProjects } from "./tasks/TaskBoard";
 
 const tab = location.pathname.split("/")[2] || "board";
-const columns = DISPLAY_COLUMNS.map((c) => ({
-  ...c,
-  value:
-    c.displayKey === "to_do"
-      ? "open"
-      : c.displayKey === "in_progress"
-        ? "doing"
-        : c.displayKey,
-}));
-const priorities = ["P0 — Critical", "P1 — High", "P2 — Normal", "P3 — Low"];
 function newTask(
   status = "open",
   dueAt: string | null = null,
@@ -55,375 +38,6 @@ function newTask(
     needsApproval: false,
   };
 }
-function TaskEditor({
-  item,
-  entries,
-  onClose,
-  save,
-  busy,
-  error,
-}: { item: RecordItem; onClose: () => void } & Actions) {
-  const [draft, set] = useState(item);
-  const [step, go] = useState<TaskFormStep>(1),
-    [max, unlock] = useState<TaskFormStep>(item.revision ? 3 : 1);
-  function update(fields: Partial<RecordItem>) {
-    set({ ...draft, ...fields });
-  }
-  function relation(
-    key: "assignee" | "projectId" | "factoryId",
-    kind: string,
-    title: string,
-    placeholder: string,
-  ) {
-    return (
-      <label>
-        {title}
-        <select
-          className="sat-field"
-          value={draft[key] || ""}
-          onChange={(e) => update({ [key]: e.target.value || null })}
-        >
-          <option value="">{placeholder}</option>
-          {key === "assignee" && <option value="owner">Owner</option>}
-          {entries
-            .filter((row) => row.kind === kind)
-            .map((row) => (
-              <option value={row.id} key={row.id}>
-                {row.name}
-              </option>
-            ))}
-        </select>
-      </label>
-    );
-  }
-  const editing = !!draft.revision;
-  const isTask = draft.kind === "task";
-  const canSave = !!draft.name.trim() && !busy;
-  const title = (editing ? "Edit " : "Create ") + draft.kind;
-  const description = (
-    <label>
-      Description
-      <textarea
-        id="body"
-        className="sat-field"
-        placeholder="Links, acceptance criteria, context…"
-        rows={4}
-        value={draft.body}
-        maxLength={6000}
-        onChange={(e) => update({ body: e.target.value })}
-      />
-    </label>
-  );
-  const name = (
-    <label>
-      {isTask ? "What is this task?" : "Project name"}
-      <input
-        id="name"
-        autoFocus
-        className="sat-field"
-        placeholder="Write a clear, short title…"
-        maxLength={64}
-        required
-        value={draft.name}
-        onChange={(e) => update({ name: e.target.value })}
-      />
-    </label>
-  );
-  return (
-    <Dialog title={title} onClose={onClose} busy={busy}>
-      <form
-        inert={busy}
-        id="editor"
-        className="space-y-5"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (canSave && (await save(draft))) onClose();
-        }}
-      >
-        {!isTask ? (
-          <>
-            {name}
-            {description}
-          </>
-        ) : (
-          <>
-            <TaskFormStepIndicator
-              currentStep={step}
-              maxUnlockedStep={max}
-              onStepClick={go}
-            />
-            <TaskFormStepPanel
-              step={1}
-              currentStep={step}
-              title="What needs to get done?"
-              helper="Start with the task, who owns it, and which project it belongs to."
-            >
-              {name}
-              {relation(
-                "assignee",
-                "delegation",
-                "Who should work on it?",
-                "Unassigned",
-              )}
-              {relation(
-                "projectId",
-                "project",
-                "Which project is it for?",
-                "No project",
-              )}
-              {entries.some((e) => e.kind === "factory") &&
-                relation("factoryId", "factory", "Factory", "No factory")}
-            </TaskFormStepPanel>
-            <TaskFormStepPanel step={2} currentStep={step} title="">
-              <div className="grid sm:grid-cols-2 gap-3">
-                <label>
-                  Status
-                  <select
-                    className="sat-field"
-                    value={draft.status}
-                    onChange={(e) => update({ status: e.target.value })}
-                  >
-                    {columns.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Priority
-                  <select
-                    className="sat-field"
-                    value={draft.priority || "p2"}
-                    onChange={(e) => update({ priority: e.target.value })}
-                  >
-                    {priorities.map((p, i) => (
-                      <option key={i} value={"p" + i}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label>
-                Story points
-                <select
-                  className="sat-field"
-                  value={draft.storyPoints ?? ""}
-                  onChange={(e) =>
-                    update({ storyPoints: Number(e.target.value) || null })
-                  }
-                >
-                  <option value="">Unestimated</option>
-                  {[1, 2, 3, 5, 8, 13, 21].map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-              </label>
-              {description}
-            </TaskFormStepPanel>
-            <TaskFormStepPanel step={3} currentStep={step} title="">
-              <div>
-                Due date
-                <TaskDatePicker
-                  value={taskDateFromDueAt(draft.dueAt)}
-                  onChange={(v) => update({ dueAt: taskDueAtFromDate(v) })}
-                />
-              </div>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!!draft.needsApproval}
-                  onChange={(e) => update({ needsApproval: e.target.checked })}
-                />{" "}
-                Needs your OK before done
-              </label>
-            </TaskFormStepPanel>
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <footer className="flex flex-wrap justify-end gap-3 items-center">
-          <button
-            className="sat-chip"
-            disabled={busy}
-            type="button"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          {step > 1 && (
-            <button
-              type="button"
-              className="sat-chip"
-              onClick={() => go((step - 1) as TaskFormStep)}
-            >
-              Back
-            </button>
-          )}
-          <button
-            disabled={!canSave}
-            type="submit"
-            className={step === 3 || !isTask ? primary : "sat-chip"}
-          >
-            {editing
-              ? "Save"
-              : !isTask
-                ? "Create project"
-                : step === 3
-                  ? "Create task"
-                  : "Create now"}
-          </button>
-          {isTask && step < 3 && (
-            <button
-              type="button"
-              className={primary}
-              disabled={!canSave}
-              onClick={() => {
-                const next = (step + 1) as TaskFormStep;
-                go(next);
-                if (max < next) unlock(next);
-              }}
-            >
-              Continue
-            </button>
-          )}
-        </footer>
-      </form>
-    </Dialog>
-  );
-}
-
-function Calendar({
-  project,
-  items,
-  edit,
-}: {
-  project: string;
-  items: RecordItem[];
-  edit: (item: RecordItem) => void;
-}) {
-  const [month, show] = useState(new Date()),
-    [mode, switchMode] = useState("month");
-  function shift(dir: number) {
-    if (mode === "month") show(shiftTaskCalendarMonth(month, dir));
-    else {
-      const next = new Date(month);
-      next.setDate(next.getDate() + dir * (mode === "week" ? 7 : 1));
-      show(next);
-    }
-  }
-  const first = new Date(month.getFullYear(), month.getMonth(), 1),
-    today = taskCalendarDateKey(new Date());
-  if (mode !== "month") first.setDate(month.getDate());
-  const offset = mode === "day" ? 0 : first.getDay();
-  const days =
-    mode === "day"
-      ? 1
-      : mode === "week"
-        ? 7
-        : Math.ceil(
-            (offset +
-              new Date(
-                month.getFullYear(),
-                month.getMonth() + 1,
-                0,
-              ).getDate()) /
-              7,
-          ) * 7;
-  return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-bold">
-          {month.toLocaleString(undefined, { month: "long", year: "numeric" })}
-        </h2>
-        <div className="flex gap-2 flex-wrap">
-          {["day", "week", "month"].map((key) => (
-            <button
-              key={key}
-              className="sat-chip capitalize"
-              aria-pressed={mode === key}
-              onClick={() => switchMode(key)}
-            >
-              {key}
-            </button>
-          ))}
-          <button
-            className="sat-chip"
-            aria-label={"Previous " + mode}
-            onClick={() => shift(-1)}
-          >
-            ‹
-          </button>
-          <button className="sat-chip" onClick={() => show(new Date())}>
-            Today
-          </button>
-          <button
-            className="sat-chip"
-            aria-label={"Next " + mode}
-            onClick={() => shift(1)}
-          >
-            ›
-          </button>
-        </div>
-      </div>
-      <div className="sat-month" data-mode={mode}>
-        {(mode === "day"
-          ? [first.toLocaleString(undefined, { weekday: "long" })]
-          : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-        ).map((d) => (
-          <strong key={d}>{d}</strong>
-        ))}
-        {Array.from({ length: days }, (_, i) => {
-          const date = new Date(
-            first.getFullYear(),
-            first.getMonth(),
-            first.getDate() - offset + i,
-          );
-          const day = taskCalendarDateKey(date);
-          return (
-            <section key={day} data-today={day === today}>
-              <button
-                className={
-                  date.getMonth() === month.getMonth()
-                    ? "font-semibold"
-                    : "opacity-50"
-                }
-                aria-label={"Add task on " + day}
-                onClick={() =>
-                  edit(newTask("open", taskDueAtFromDate(day), project || null))
-                }
-              >
-                {date.getDate()}
-              </button>
-              {items
-                .filter((t) => taskDateFromDueAt(t.dueAt) === day)
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    className="sat-event"
-                    onClick={() => edit(t)}
-                  >
-                    {t.name}
-                  </button>
-                ))}
-            </section>
-          );
-        })}
-      </div>
-      <details>
-        <summary>Unscheduled ({items.filter((t) => !t.dueAt).length})</summary>
-        {items
-          .filter((t) => !t.dueAt)
-          .map((t) => (
-            <button className="sat-row" key={t.id} onClick={() => edit(t)}>
-              {t.name}
-            </button>
-          ))}
-      </details>
-    </section>
-  );
-}
-
 export function TaskViews(actions: Actions) {
   const { entries, save, remove, error, busy } = actions;
   const projects = entries.filter((t) => t.kind === "project");
@@ -456,7 +70,7 @@ export function TaskViews(actions: Actions) {
     [reverse, flip] = useState(false);
   const items = tasks.filter(
     (t) =>
-      (!agent || t.assignee === agent) &&
+      (!agent || taskAssignees(t).includes(agent)) &&
       (!project || t.projectId === project) &&
       (t.name + " " + t.body).toLowerCase().includes(query.toLowerCase()),
   );
@@ -469,41 +83,19 @@ export function TaskViews(actions: Actions) {
           : (a.dueAt || "z").localeCompare(b.dueAt || "z"),
     );
   if (reverse) items.reverse();
-  const owner = (t: RecordItem) =>
-    t.assignee === "owner" ? "Owner" : find(t.assignee)?.name;
-  function card(t: RecordItem) {
+  const assignedCount = new Set(items.flatMap(taskAssignees)).size;
+  const Editor = draft?.kind === "project" ? ProjectEditor : TaskCreateModal;
+  const { agentNames } = taskDirectory(entries);
+  const resolveName = (id: string) => id === "owner" ? "Owner" : agentNames.get(id) ?? id;
+  const owners = (t: RecordItem) => taskAssignees(t).map(resolveName);
+  const factories = (t: RecordItem) => taskFactories(t).map((id) => find(id)?.name ?? id);
+  function move(id: string, status: string) {
+    const item = tasks.find((t) => t.id === id);
+    if (item && !busy && item.status !== status) void save({ ...item, status });
+  }
+  function renderActions(t: RecordItem) {
     return (
-      <article
-        key={t.id}
-        className="sat-card"
-        draggable={!busy}
-        onDragStart={(e) =>
-          e.dataTransfer.setData("application/x-sat-task", t.id)
-        }
-      >
-        <button
-          type="button"
-          className="text-left space-y-2 w-full"
-          onClick={() => edit(t)}
-        >
-          <h3 className="font-semibold">{t.name}</h3>
-          {t.body && (
-            <p className="line-clamp-3 text-sm whitespace-pre-wrap">{t.body}</p>
-          )}
-          <small>
-            {[
-              owner(t),
-              find(t.projectId)?.name,
-              find(t.factoryId)?.name,
-              t.priority?.toUpperCase(),
-              t.storyPoints && t.storyPoints + " pts",
-              t.dueAt && new Date(t.dueAt).toLocaleDateString(),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
-        </button>
-        <div className="sat-actions">
+        <div className={tab === "list" ? "sat-actions pt-2 xl:pt-0 xl:shrink-0 xl:!mt-0" : "sat-actions pt-2"}>
           <PillDropdownSelect
             placement="auto"
             keyboardNavigation
@@ -519,6 +111,24 @@ export function TaskViews(actions: Actions) {
             Delete
           </button>
         </div>
+    );
+  }
+  function card(t: RecordItem) {
+    return (
+      <article
+        key={t.id}
+        className="cursor-grab rounded-lg border border-slate-200 bg-white p-3 shadow-sm transition hover:border-slate-300 active:cursor-grabbing"
+        draggable={!busy}
+        onDragStart={(e) => e.dataTransfer.setData("application/x-sat-task", t.id)}
+      >
+        <BoardCard
+          task={t}
+          assignees={owners(t)}
+          factories={factories(t)}
+          projectName={find(t.projectId)?.name}
+          openTaskDetail={() => edit(t)}
+        />
+        {renderActions(t)}
       </article>
     );
   }
@@ -529,45 +139,40 @@ export function TaskViews(actions: Actions) {
       {!draft && error && <p role="alert">{error}</p>}
       {tab === "projects" ? (
         <>
-          <header className="sat-tools">
-            <h2 className="text-2xl font-bold">Projects</h2>
+          {!projects.length ? (
+            <EmptyProjects focusCreateProject={() => edit(fresh("project"))} />
+          ) : (
+          <header className="mb-1 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-[color:var(--atelier-text)]">Projects</h2>
             <button className={primary} onClick={() => edit(fresh("project"))}>
-              ＋ New project
+              + Create Project
             </button>
           </header>
-          {!projects.length && <p>Create a project to group related tasks.</p>}
-          <div className="sat-cards">
+          )}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {projects.map((p) => {
               const assigned = tasks.filter((t) => t.projectId === p.id);
               return (
-                <article key={p.id} className="sat-card">
-                  <h3 className="text-xl font-bold">{p.name}</h3>
-                  <p>{p.body}</p>
-                  <a href={"/tasks/list?project=" + p.id}>
-                    {assigned.filter((t) => t.status === "done").length} of{" "}
-                    {assigned.length} tasks done ↗
-                  </a>
-                  <div className="sat-actions">
-                    <button onClick={() => edit(newTask("open", null, p.id))}>
-                      Add task
-                    </button>
-                    <button onClick={() => edit(p)}>Edit</button>
-                    <button disabled={busy} onClick={() => remove(p)}>
-                      Delete
-                    </button>
-                  </div>
-                </article>
+                <ProjectCard
+                  key={p.id}
+                  p={p}
+                  assigned={assigned}
+                  busy={busy}
+                  edit={() => edit(p)}
+                  add={() => edit(newTask("open", null, p.id))}
+                  remove={() => void remove(p)}
+                />
               );
             })}
           </div>
         </>
       ) : (
         <>
-          <header className="sat-tools">
+          {(tasks.length > 0 || tab === "board") && (
+          <header className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm font-medium text-slate-500">
               Managing {items.length} task{items.length === 1 ? "" : "s"} across{" "}
-              {new Set(items.map((t) => t.assignee).filter(Boolean)).size}{" "}
-              assignees
+              {assignedCount} assignee{assignedCount === 1 ? "" : "s"}
             </p>
             {(tasks.length > 0 || tab !== "board") && (
               <div className="flex flex-wrap items-center gap-2">
@@ -608,6 +213,7 @@ export function TaskViews(actions: Actions) {
               </div>
             )}
           </header>
+          )}
           {filter && (
             <div className="sat-tools">
               <input
@@ -639,6 +245,7 @@ export function TaskViews(actions: Actions) {
               >
                 <option value="">All assignees</option>
                 <option value="owner">Owner</option>
+                <option value="main">Main</option>
                 {entries
                   .filter((e) => e.kind === "delegation")
                   .map((a) => (
@@ -661,7 +268,11 @@ export function TaskViews(actions: Actions) {
           )}
           {tab === "calendar" ? (
             tasks.length ? (
-              <Calendar project={project} items={items} edit={edit} />
+              <CalendarTab
+                items={items}
+                edit={edit}
+                create={(date) => edit(newTask("open", taskDueAtFromDate(date), project || null))}
+              />
             ) : (
               <EmptyCalendar
                 onCreate={() =>
@@ -676,15 +287,19 @@ export function TaskViews(actions: Actions) {
               />
             )
           ) : tab === "list" ? (
-            <section className="sat-list">
+            <section className="min-w-0">
               {items.length ? (
-                items.map(card)
+                <TaskList
+                  items={items}
+                  projects={projects}
+                  resolveName={resolveName}
+                  edit={edit}
+                  create={(status) => edit(newTask(status, null, project || null))}
+                  renderActions={renderActions}
+                  move={move}
+                />
               ) : (
-                <p>
-                  {tasks.length
-                    ? "No matching tasks"
-                    : "Create your first task"}
-                </p>
+                tasks.length ? <p>No matching tasks</p> : <EmptyTaskList />
               )}
             </section>
           ) : !tasks.length ? (
@@ -696,45 +311,27 @@ export function TaskViews(actions: Actions) {
               />
             </div>
           ) : (
-            <div id="board" className="flex gap-4 overflow-x-auto pb-3">
+            <div id="board" className="task-board flex max-w-none gap-4 overflow-x-auto pb-3">
               {columns.map((c) => {
                 const visible = items.filter((t) => t.status === c.value);
                 return (
                   <section
                     key={c.value}
                     aria-label={c.label}
-                    className="w-80 max-w-[88%] lg:max-w-[31%] shrink-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3"
+                    className="relative flex w-80 shrink-0 flex-col overflow-hidden rounded-xl border bg-slate-50/80 border-slate-200"
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
-                      const item = tasks.find(
-                        (t) =>
-                          t.id ===
-                          e.dataTransfer.getData("application/x-sat-task"),
-                      );
-                      if (item && !busy && item.status !== c.value)
-                        void save({ ...item, status: c.value });
+                      move(e.dataTransfer.getData("application/x-sat-task"), c.value);
                     }}
                   >
-                    <h2 className="flex gap-2 items-center font-semibold">
-                      <span
-                        className={
-                          "h-2 w-2 rounded-full " +
-                          taskColumnAccentClassName(c.displayKey)
-                        }
-                      />
-                      {c.label} <small>{visible.length}</small>
-                    </h2>
-                    {visible.map(card)}
-                    <button
-                      className="sat-chip"
-                      aria-label={"Add task to " + c.label}
-                      onClick={() =>
-                        edit(newTask(c.value, null, project || null))
-                      }
+                    <BoardColumn
+                      c={c}
+                      count={visible.length}
+                      add={() => edit(newTask(c.value, null, project || null))}
                     >
-                      ＋ Add task
-                    </button>
+                      {visible.map(card)}
+                    </BoardColumn>
                   </section>
                 );
               })}
@@ -743,7 +340,8 @@ export function TaskViews(actions: Actions) {
         </>
       )}
       {draft && (
-        <TaskEditor
+        <Editor
+          key={draft.id}
           {...actions}
           item={draft}
           onClose={() => {

@@ -3,29 +3,12 @@ const route = location.pathname.slice(1);
 const automation = ["automations","workflows","pulses"].includes(route);
 const tab = new URLSearchParams(location.search).get("tab");
 const category = route==="automations" ? tab==="workflows"?"workflows":tab==="scheduled-jobs"?"automations":"pulses" : route;
-if(automation){
-  $("automation-tabs").hidden=false;
-  $("work-title").className="sr-only";
-  const index=category==="pulses"?0:category==="workflows"?2:1;
-  $("automation-tabs").children[index].setAttribute("aria-current","page");
-}
-function filterAgents(){
- const q=$("agent-search").value.toLowerCase();
- for(const item of $("entries").querySelectorAll("article")) item.hidden=!item.textContent.toLowerCase().includes(q);
-}
-if(category==="agents"){
- $("agent-tools").hidden=false;
- $("agent-search").oninput=filterAgents;
- function layout(grid){
-  $("entries").classList.toggle("sat-cards",grid);
-  $("grid-view").setAttribute("aria-pressed",String(grid));
-  $("list-view").setAttribute("aria-pressed",String(!grid));
-  localStorage.setItem("sat.agent.layout",grid?"grid":"list");
- }
- $("grid-view").onclick=()=>layout(true);
- $("list-view").onclick=()=>layout(false);
- layout(localStorage.getItem("sat.agent.layout")!=="list");
-}
+if (automation) $("work-title").className = "sr-only";
+const scheduledJobs = category === "automations";
+const scheduleDialog = $("schedule-dialog");
+const isSkills = category === "skills";
+const isAgents = category === "agents";
+const agentRun = $("agent-run");
 const defaults = {
  agents:["delegation","Agents"],
  factories:["factory","Factories"],automations:["workflow","Automations"],workflows:["workflow","Workflows"],
@@ -38,7 +21,13 @@ if(preset){
  $("kind").closest("label").hidden=category!=="automations";
  const help={agents:"Define an agent handoff by role and give it instructions.",connectors:"Enter the name of a connector configured on your server. Secrets stay on the server.",factories:"Give each step a name, agent role, and instructions. Each agent receives the previous output.",automations:"Save a workflow or choose a pulse, then set an interval on the saved item."};
  $("work-context").textContent=help[category]||"";
-  if(category==="agents"){
+  if(isAgents){
+    $("overview-heading").hidden=true;
+    $("entries").hidden=true;
+    $("agent-view").closest("main").classList.add("collection","sat-agent-screen");
+    $("slug").required=true;
+    $("body").required=true;
+    $("body").maxLength=2500;
     $("slug").placeholder="researcher";
     $("body").placeholder="What should this agent do when another agent hands off a brief?";
   }
@@ -64,21 +53,29 @@ if(!preset){
  modal.before($("editor"));
 } else {
  $("saved-title").hidden=true;
- $("overview-heading").hidden=isFactory;
- $("new-entry").hidden=isFactory;
- $("new-entry").textContent=category==="automations"?"Schedule existing work":automation?"Create "+labels[category]:category==="agents"?"Create agent":"＋ New "+labels[category];
- $("new-entry").onclick=category==="automations"?()=>{
-   const options=$("entries").querySelectorAll("details");
-   if(!options.length){$("status").textContent="Create a pulse or workflow first, then schedule it here.";return}
-   for(const item of options)item.open=true;
-   options[0].querySelector("textarea").focus();
- }:begin;
+ $("overview-heading").hidden=isFactory||isAgents||isSkills;
+ $("new-entry").hidden=isFactory||automation;
+ $("new-entry").textContent=category==="agents"?"Create agent":"＋ New "+labels[category];
+ $("new-entry").onclick=begin;
  if(isFactory){
    window.addEventListener("sat:new-factory",begin);
    window.addEventListener("sat:request-factories",()=>{
      if(lastData)window.dispatchEvent(new CustomEvent("sat:factories",{detail:lastData}));
    });
  }
+}
+let skillCards;
+function sendSkills() {
+  if (skillCards) window.dispatchEvent(new CustomEvent("sat:skills", {detail: skillCards}));
+}
+if (isSkills) {
+  $("skill-view").closest("main").classList.add("collection", "sat-skills");
+  $("entries").hidden = true;
+  $("slug").required = true;
+  $("slug").placeholder = "review-code";
+  $("work-context").textContent = "Enter a directory containing SKILL.md under workspace/skills. Saving or deleting this link leaves the file unchanged.";
+  window.addEventListener("sat:request-skills", sendSkills);
+  window.addEventListener("sat:new-skill", begin);
 }
 const visualSteps=["workflows","factories","automations","operations"].includes(category);
 const modelLabel=id=>!id?"Workspace default":id.startsWith("extra/")?
@@ -105,7 +102,11 @@ async function api(action, payload) {
   return body;
 }
 function report(error) {
-  const target=modal.open?$("entry-error"):$("status");
+  const target=scheduleDialog.open?$("schedule-error"):modal.open?$("entry-error"):agentRun.open?$("agent-run-error"):$("status");
+  if (error.message === "UNLINK_TEAMS_FIRST") {
+    target.textContent = "Remove this agent from its teams before deleting.";
+    return;
+  }
   target.textContent=error.message==="UNLINK_TASKS_FIRST"?"Remove this assignment from linked tasks before deleting.":error.message;
 }
 function configure() {
@@ -145,6 +146,7 @@ function configure() {
 }
 function reset() {
   editing = undefined;
+  $("template-note").hidden = true;
   newEntryID = crypto.randomUUID();
   $("editor").reset();
   if(visualSteps){$("steps-json").value="";window.dispatchEvent(new CustomEvent("sat:steps"));}
@@ -251,6 +253,193 @@ function edit(row) {
   showEditor();
   $("name").focus();
 }
+async function deleteOperation(row) {
+  if (!await window.satConfirm("Delete " + row.name + " and its schedules?")) return;
+  await api("delete", { id: row.id, revision: row.revision });
+  if (editing?.id === row.id) reset();
+  await load();
+}
+
+function scheduleCost(row) {
+  const models = row.steps?.map(step => modelLabel(step.agentModel)).join(", ") || modelLabel(row.agentModel);
+  return "Each run may use plan credits or incur API charges. " + models +
+    (row.kind === "factory" ? " plus workspace intake and review." : ".");
+}
+
+const runnable = (row) => !["task", "artifact", "team", "project"].includes(row.kind);
+let scheduleChoices = [];
+let scheduleRequest;
+function openSchedule(draft) {
+  const form = $("schedule-form");
+  const picker = $("schedule-operation");
+  form.reset();
+  scheduleChoices = lastData.entries.filter(runnable);
+  picker.replaceChildren(new Option("Choose saved work", ""),
+    ...scheduleChoices.map(row => new Option(row.name + " · " + row.kind + " · " + row.id.slice(0, 8), row.id)));
+  picker.value = "";
+  $("schedule-empty").hidden = scheduleChoices.length > 0;
+  form.hidden = !scheduleChoices.length;
+  $("schedule-models").textContent = "";
+  $("schedule-error").textContent = "";
+  $("schedule-heading").textContent = draft.name || "Create scheduled job";
+  $("schedule-note").textContent = [
+    draft.note,
+    draft.scheduleExpr && "Suggested cron pattern " + draft.scheduleExpr + ". Local schedules use a fixed interval in minutes.",
+  ].filter(Boolean).join(" ");
+  $("schedule-brief").value = draft.instructions || "";
+  scheduleDialog.showModal();
+  picker.focus();
+}
+
+if (automation) {
+  window.addEventListener("sat:automation-create", ({ detail }) => {
+    if (modal.open || scheduleDialog.open) return;
+    if (!lastData) {
+      $("status").textContent = "Wait for saved work to load, then try again.";
+      return;
+    }
+    $("status").textContent = "";
+    if (scheduledJobs) return openSchedule(detail);
+    reset();
+    $("name").value = detail.name || "";
+    $("body").value = detail.instructions || "";
+    if (detail.steps?.length) {
+      $("steps-json").value = JSON.stringify(detail.steps);
+      window.dispatchEvent(new CustomEvent("sat:steps", { detail: detail.steps }));
+    }
+    $("template-note").textContent = [
+      detail.note,
+      detail.scheduleExpr && "Suggested cron pattern " + detail.scheduleExpr + ".",
+      "Saving does not start a schedule.",
+    ].filter(Boolean).join(" ");
+    $("template-note").hidden = !detail.name;
+    showEditor();
+  });
+}
+
+$("schedule-operation").onchange = () => {
+  const row = scheduleChoices.find(entry => entry.id === $("schedule-operation").value);
+  $("schedule-models").textContent = row ? scheduleCost(row) : "";
+};
+$("schedule-cancel").onclick = () => scheduleDialog.close();
+$("schedule-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const form = $("schedule-form");
+  if (form.inert) return;
+  const row = scheduleChoices.find(entry => entry.id === $("schedule-operation").value);
+  const brief = $("schedule-brief").value.trim();
+  const minutes = $("schedule-minutes").valueAsNumber;
+  if (!row || !brief || !form.reportValidity()) {
+    $("schedule-error").textContent = "Select saved work, a brief and a valid interval.";
+    return;
+  }
+  form.inert = true;
+  $("schedule-cancel").disabled = true;
+  scheduleDialog.oncancel = e => e.preventDefault();
+  $("schedule-error").textContent = "";
+  try {
+    const message = "Run " + row.name + " (" + row.kind + ") every " + minutes +
+      " minutes? " + scheduleCost(row) + "\n\n" + brief;
+    if (!await window.satConfirm(message)) return;
+    const payload = { operation: row.id, revision: row.revision, minutes, brief };
+    const key = JSON.stringify(payload);
+    // Reuse the request identity if the result of submitting this draft is uncertain.
+    if (scheduleRequest?.key !== key) scheduleRequest = { key, id: crypto.randomUUID() };
+    await api("schedule", { id: scheduleRequest.id, ...payload });
+    scheduleRequest = undefined;
+    scheduleDialog.close();
+    $("status").textContent = "Schedule started for " + row.name + ".";
+    await load();
+  } catch (error) {
+    report(error);
+  } finally {
+    form.inert = false;
+    $("schedule-cancel").disabled = false;
+    scheduleDialog.oncancel = null;
+  }
+};
+
+function runControls(row) {
+  const brief = document.createElement("textarea");
+  brief.placeholder = "Brief for this run";
+  brief.setAttribute("aria-label", "Brief for " + row.name);
+  const interval = document.createElement("input");
+  interval.type = "number";
+  interval.min = 1;
+  interval.placeholder = "Interval in minutes";
+  interval.setAttribute("aria-label", "Schedule interval in minutes");
+  let lastRun, lastSchedule;
+  const controls=document.createElement(isAgents ? "div" : "details");
+  const summary=document.createElement("summary");
+  summary.textContent="Run or schedule";
+  if (!isAgents) controls.append(summary);
+  if(!preset||isFactory)controls.open=true;
+
+  controls.append(
+    brief,
+    button("Run now", async () => {
+      if (!lastRun || lastRun.brief !== brief.value)
+        lastRun = { id: crypto.randomUUID(), brief: brief.value };
+      const run = await api("run", { ...lastRun, operation: row.id, revision:row.revision });
+      location.assign("/?run=" + run.id);
+    }),
+    interval,
+    button("Start recurring schedule", async () => {
+      if (
+        !await window.satConfirm(
+          "Run this brief every " +
+            interval.value +
+            " minutes? " + scheduleCost(row),
+        )
+      )
+        return;
+      const minutes = Number(interval.value);
+      if (
+        !lastSchedule ||
+        lastSchedule.brief !== brief.value ||
+        lastSchedule.minutes !== minutes
+      )
+        lastSchedule = {
+          id: crypto.randomUUID(),
+          brief: brief.value,
+          minutes,
+        };
+      await api("schedule", { ...lastSchedule, operation: row.id,revision:row.revision });
+      if (isAgents) agentRun.close();
+      await load();
+    }),
+  );
+  return controls;
+}
+
+if (isAgents) {
+  $("agent-run-close").onclick = () => agentRun.close();
+  let opening = false;
+  window.addEventListener("sat:agent-action", async ({detail}) => {
+    if (opening || modal.open || agentRun.open) return;
+    opening = true;
+    $("status").textContent = "";
+    try {
+      const {action, id, revision} = detail;
+      // Refresh the provider list and reject stale cards before showing any controls.
+      await load();
+      if (action === "create") return begin();
+      const row = lastData.entries.find(item => item.kind === "delegation" && item.id === id);
+      if (!row || row.revision !== revision) throw Error("This agent changed. Review the updated roster and try again.");
+      if (action === "edit") edit(row);
+      if (action === "delete") await deleteOperation(row);
+      if (action === "run") {
+        $("agent-run-summary").textContent = row.name + " · @" + row.agent + " · " + modelLabel(row.agentModel);
+        $("agent-run-error").textContent = "";
+        $("agent-run-controls").replaceChildren(runControls(row));
+        agentRun.showModal();
+        agentRun.querySelector("textarea").focus();
+      }
+    } catch (error) { report(error); }
+    finally { opening = false; }
+  });
+}
+
 async function load() {
   const data=await api("");
   lastData=data;
@@ -267,30 +456,26 @@ async function load() {
   window.dispatchEvent(new Event("sat:agent-options"));
   $("entries").replaceChildren();
   $("timers").replaceChildren();
+  if (isSkills) {
+    skillCards = data.entries.filter(row => row.kind === "skill").map(row => {
+      const controls = document.createElement("div");
+      controls.append(runControls(row), button("Delete", () => deleteOperation(row)));
+      return { id: row.id, name: row.name, skill: row.skill, edit: () => edit(row), controls };
+    });
+    sendSkills();
+  }
   for (const row of data.entries) {
-    if(row.kind==="project"||(isFactory&&row!==selected))continue;
-    if (preset && (category==="automations" ? ["task","artifact"].includes(row.kind) : row.kind!==preset[0])) continue;
+    if(isAgents||isSkills||row.kind==="team"||row.kind==="project"||(isFactory&&row!==selected))continue;
+    if (scheduledJobs || (preset && row.kind !== preset[0])) continue;
     const block = document.createElement("article"),
       title = document.createElement("h3");
     title.textContent = row.name + " · " + (row.status ?? row.kind);
     block.append(
       title,
       button("Edit", () => edit(row)),
-      button("Delete", async () => {
-        if (!await window.satConfirm("Delete " + row.name + " and its schedules?")) return;
-        await api("delete", { id: row.id, revision: row.revision });
-        if (editing?.id === row.id) reset();
-        await load();
-      }),
+      button("Delete", () => deleteOperation(row)),
     );
     if(row.kind==="delegation"){
-      if(category==="agents"){
-        title.textContent=row.name;
-        const chat=document.createElement("a");
-        chat.href="/chat?agent="+encodeURIComponent(row.id);
-        chat.textContent="Chat";
-        block.append(chat);
-      }
       const role=document.createElement("p");role.textContent="@"+row.agent+" · "+modelLabel(row.agentModel)+" · "+row.instructions;title.after(role);
     }
     if(row.kind==="factory" || row.kind==="workflow"){
@@ -309,71 +494,17 @@ async function load() {
       block.append(link);
     }
     if (!["task", "artifact"].includes(row.kind)) {
-      const brief = document.createElement("textarea");
-      brief.placeholder = "Brief for this run";
-      brief.setAttribute("aria-label", "Brief for " + row.name);
-      const interval = document.createElement("input");
-      interval.type = "number";
-      interval.min = 1;
-      interval.placeholder = "Interval in minutes";
-      interval.setAttribute("aria-label", "Schedule interval in minutes");
-      let lastRun, lastSchedule;
-      const controls=document.createElement("details");
-      const summary=document.createElement("summary");
-      summary.textContent="Run or schedule";
-      controls.append(summary);
-      if(!preset||isFactory)controls.open=true;
-      block.append(controls);
-      controls.append(
-        brief,
-        button("Run now", async () => {
-          if (!lastRun || lastRun.brief !== brief.value)
-            lastRun = { id: crypto.randomUUID(), brief: brief.value };
-          const run = await api("run", { ...lastRun, operation: row.id, revision:row.revision });
-          location.assign("/?run=" + run.id);
-        }),
-        interval,
-        button("Start recurring schedule", async () => {
-          if (
-            !await window.satConfirm(
-              "Run this brief every " +
-                interval.value +
-                " minutes? Each run may use plan credits or incur API charges. " +
-                (row.steps?.map(s=>modelLabel(s.agentModel)).join(", ")||modelLabel(row.agentModel))+
-                (row.kind==="factory"?" plus workspace intake and review.":"."),
-            )
-          )
-            return;
-          const minutes = Number(interval.value);
-          if (
-            !lastSchedule ||
-            lastSchedule.brief !== brief.value ||
-            lastSchedule.minutes !== minutes
-          )
-            lastSchedule = {
-              id: crypto.randomUUID(),
-              brief: brief.value,
-              minutes,
-            };
-          await api("schedule", { ...lastSchedule, operation: row.id,revision:row.revision });
-          await load();
-        }),
-      );
+      block.append(runControls(row));
     }
     if(row.kind==="task" || row.kind==="artifact"){
       const detail=document.createElement("p"); detail.textContent=row.body; title.after(detail);
     }
     $("entries").append(block);
   }
-  if(category==="agents"){
-    const main=document.createElement("article"), heading=document.createElement("h3"), chat=document.createElement("a");
-    heading.textContent="Main agent";chat.href="/chat";chat.textContent="Chat";
-    main.append(heading,chat);
-    $("entries").prepend(main);
-    filterAgents();
-  }
-  $("workflow-intro").hidden=category!=="workflows"||!!$("entries").childElementCount;
-  if(preset&&!isFactory&&!$("entries").childElementCount&&category!=="connectors"&&category!=="workflows"){
+  if(isAgents) window.dispatchEvent(new CustomEvent("sat:agents-updated", {detail:data}));
+  $("workflow-intro").hidden = !automation ||
+    (scheduledJobs ? data.schedules.length > 0 : $("entries").childElementCount > 0);
+  if(preset&&!automation&&!isFactory&&!isAgents&&!isSkills&&!$("entries").childElementCount&&category!=="connectors"){
     const empty=document.createElement("p");
     empty.className="sat-empty";
     empty.textContent="No "+preset[1].toLowerCase()+" yet.";
@@ -398,6 +529,7 @@ async function load() {
     );
     $("timers").append(line);
   }
+  $("schedules-title").hidden = automation && !$("timers").childElementCount;
 }
 configure();
 load().catch(report);

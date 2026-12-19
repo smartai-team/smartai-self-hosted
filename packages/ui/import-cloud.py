@@ -1,6 +1,6 @@
 """One-way allowlisted import of shared UI. Inspect diffs before publishing."""
 from pathlib import Path
-import re,sys
+import re,sys,subprocess,json
 source=Path(sys.argv[1])
 target=Path(__file__).parent
 pending={}
@@ -104,5 +104,47 @@ export function EmptyChat({onStart}:{onStart:()=>void}){
 
 if len(styles)!=3 or any("${" in css for css in styles): raise SystemExit("Review empty state styles")
 write("empty.css",("\n".join(styles)+"\n").encode())
+# Cloud chrome is imported without session, billing or hosted account APIs.
+account=(source/'src/components/SidebarAccountMenu.tsx').read_text()
+def between(text,a,b):
+ start=text.index(a)
+ return text[start:text.index(b,start)]
+health=(source/"src/views/HealthPage.tsx").read_text()
+tabStyle=between(health,"const tabClass =","const settingsHeaderCopy")
+write('components/SettingsTabs.tsx',('import {MC_CTA_PRIMARY_SELECTED} from "../lib/mcCtaClasses"\nexport '+tabStyle).encode())
+write("components/SettingsAdvancedCollapsible.tsx",(source/"src/components/SettingsAdvancedCollapsible.tsx").read_bytes())
+icons=between(account,"function GearIcon", "function PersonIcon")+between(account,"function SunIcon","export function SidebarAccountMenu")
+menu=between(account,'className="fixed z-[90]','>\n')
+theme=between(account,'<label className={menuRowClass','</label>')+'</label>'
+theme=theme.replace('<input','<input aria-label="Switch theme" role="menuitemcheckbox" aria-checked={isDarkTheme}')
+write('components/AccountRows.tsx',(icons+'export const menuBox='+menu.split('=',1)[1].rstrip()+'\n'+
+ 'export function AccountRows({isDarkTheme,onToggleTheme}:{isDarkTheme:boolean,onToggleTheme:()=>void}){return <>\n'+
+ '<a role="menuitem" className={menuRowClass} href="/settings"><GearIcon />Settings</a>\n'+theme+'\n</>}').encode())
+write('components/connectors/ConnectorBrandMark.tsx',(source/'src/components/connectors/ConnectorBrandMark.tsx').read_bytes())
+covers=set()
+for directory in ['templates','workflow-templates']:
+ for asset in (source/'public/brand/automations'/directory).glob('*.png'):
+  if not re.fullmatch('[a-z0-9_-]+[.]png',asset.name):raise SystemExit('Review template path')
+  covers.add(directory+'/'+asset.name)
+  write('brand/automations/'+directory+'/'+asset.name,asset.read_bytes())
+if not covers:raise SystemExit('Missing Cloud automation template covers')
+if '--check' in sys.argv and covers!={f.parent.name+'/'+f.name for f in (target/'brand/automations').glob('*/*.png')}:
+ raise SystemExit('Review added or removed automation artwork')
+# Derive brand tints and URLs from the same resolver; only locally pinned assets reach the browser.
+esbuild=target.parents[1]/'node_modules/.bin/esbuild'
+js=subprocess.check_output([esbuild.resolve().as_posix(),str(source/'src/lib/connectorBrandIcon.ts'),'--bundle','--platform=node','--format=cjs'])
+catalog=json.loads((target.parents[1]/'app/connector-catalog.json').read_text())
+ids=[row['id'] for row in catalog]
+spec=json.loads(subprocess.check_output(['node'],input=js+b'\nconsole.log(JSON.stringify('+json.dumps(ids).encode()+b'.map(id=>module.exports.connectorBrandMarkSpec(id))))'))
+pinned={}
+for key,row in zip(ids,spec):
+ files=list((target/'brand/connectors').glob(key+'.*'))
+ if len(files)!=1 or files[0].suffix not in ['.jpg','.svg','.png']:raise SystemExit('Pin local logo for '+key)
+ pinned[key]={**row,'src':'/brand/connectors/'+files[0].name}
+write('lib/connectorBrandIcon.ts',('const marks: Record<string,{src:string,background:string,border:string,glyphColor?:string}> = '+json.dumps(pinned,indent=2)+'\nexport function connectorBrandMarkSpec(id:string){return Object.hasOwn(marks,id)?marks[id]:undefined}\n').encode())
+for area in ['tasks','agents','artifacts','automations','factories','skills','chat']:
+ subprocess.run([sys.executable,str(target/area/'import.py'),*sys.argv[1:]],check=True)
 # Finish all extractions before replacing any snapshot.
-for path,value in pending.items():path.write_bytes(value)
+for path,value in pending.items():
+ path.parent.mkdir(exist_ok=True,parents=True)
+ path.write_bytes(value)

@@ -13,6 +13,8 @@
     <div id="navigation"></div>
     <main>
       <div id="overview"></div>
+      <div id="settings-tabs" class="atelier-theme"></div>
+      <div id="model-panel">
       <section id="setup" hidden>
         <h1 id="setup-title">Choose your runtime</h1>
         <div id="plan" hidden>
@@ -36,7 +38,8 @@
           <button type="submit" id="save">Save runtime</button>
         </form>
       </section>
-      <div id="appearance"></div>
+      </div>
+      <div id="appearance" class="atelier-theme" hidden></div>
       <section id="restart-panel" aria-labelledby="restart-title" hidden>
         <h2 id="restart-title" tabindex="-1">Runs using a previous runtime</h2>
         <div id="restart-list"></div>
@@ -59,16 +62,19 @@
       </dialog>
       <section id="workspace" hidden>
         <div class="heading">
-          <h1 id="workspace-title">Chat</h1>
-          <a id="active" href="/settings"></a>
-          <small id="plan-badge" hidden>Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></small>
-        </div>
-        <small>AI answers can be wrong, incomplete, misleading or outdated. Check facts independently before relying on them.</small>
+          <div class="workspace-mode">
+            <h1 id="workspace-title">Chat</h1>
+            <div id="mode-info"></div>
+          </div>
         <nav id="imagine-tabs" hidden aria-label="Imagine">
           <button type="button" aria-pressed="true" id="composer-tab">Composer</button>
           <button type="button" aria-pressed="false" id="history-tab">Generations</button>
         </nav>
-        <div id="chat-intro" hidden></div><div id="creation-title"></div><article id="detail"></article>
+          <a id="active" href="/settings"></a>
+          <small id="plan-badge" hidden>Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></small>
+        </div>
+        <small>AI answers can be wrong, incomplete, misleading or outdated. Check facts independently before relying on them.</small>
+        <div id="build-intro" hidden></div><div id="chat-intro" hidden></div><div id="creation-title"></div><article id="detail"></article>
         <label id="agent-target" hidden>Chat with
           <select id="agent-picker"><option value="">Main agent</option></select>
           <small id="agent-hint"></small>
@@ -87,9 +93,12 @@
             ><input id="allow-actions" type="checkbox" /> Allow edits, computer requests and paid runs with my key. Publishing and schedules still require review.</label
           >
           <label id="project-permission" hidden><input id="allow-project" type="checkbox"/> Allow code and project files for this message. The model can read and edit saved files and notes. Sandbox results go to your AI provider.</label>
-          <label for="prompt" id="brief-label">Brief</label
-          ><textarea id="prompt" rows="4" maxlength="6000" required></textarea
-          ><div id="run-button"><button id="submit" type="submit">Run</button></div>
+          <div id="composer">
+            <label for="prompt" id="brief-label">Brief</label>
+            <textarea id="prompt" rows="3" maxlength="6000" required></textarea>
+            <span id="composer-icon" aria-hidden="true"></span>
+            <div id="run-button"><button id="submit" type="submit">Run</button></div>
+          </div>
         </form>
         <details id="memory-panel" hidden>
           <summary id="memory-title">Chat memory</summary>

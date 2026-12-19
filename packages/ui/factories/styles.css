@@ -1,0 +1,22 @@
+/* The local workspace already uses the Cloud card surface as its main canvas. */
+#factory-overview .sf-shell {
+  --sf-panel: var(--atelier-bg-alt);
+}
+#factory-overview .sf-factory-bottom {
+  margin-top: 0.875rem;
+}
+#factory-overview .sf-section-heading h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+#factory-overview :is(a.sf-button, a.sf-ticket-title, a.atelier-pill-secondary) {
+  color: var(--atelier-text);
+}
+#factory-overview a.sf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#factory-overview a.sf-button:hover {
+  background: var(--atelier-pill-secondary-hover-bg);
+}

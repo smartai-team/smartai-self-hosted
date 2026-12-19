@@ -99,6 +99,19 @@ try {
       document.querySelector("#file-content").value === "Persistent QA note",
   );
   await page.goto(origin + "/connectors");
+  await page.getByText("131 of 131 catalog entries").waitFor();
+  // Decode each logo, including lazy images below the fold and CSS masks.
+  const icons = await page.locator(".sat-connector-grid section").evaluateAll(async cards => Promise.all(cards.map(async card => {
+    const logo = card.querySelector("img");
+    const mask = card.querySelector("[style*='mask-image']");
+    const url = logo?.src || (mask && getComputedStyle(mask).maskImage.slice(5,-2));
+    if (!url || new URL(url,location.href).origin !== location.origin) return false;
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image.naturalWidth>0 && image.naturalHeight>0;
+  })));
+  assert.equal(icons.filter(Boolean).length,131);
   await page.getByLabel("Search connectors").fill("gmail");
   await page.getByText("1 of 131 catalog entries").waitFor();
   assert.equal(round, 3);

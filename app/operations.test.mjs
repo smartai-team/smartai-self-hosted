@@ -413,3 +413,30 @@ test("archiving and favoriting drafts never publishes them",async t=>{
  work.save(id,0,{...item,favorite:true,archived:true});
  assert.deepEqual(work.save(id,1,item),{...item,id,revision:2,favorite:true,archived:true});
 });
+
+test("multi-assignment, team links and legacy primary edits remain consistent", async t=>{
+ const {DatabaseSync}=await import("node:sqlite");
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ const work=workspaceOperations(db);
+ const [a,b,team,id,f,g]=Array.from({length:6},()=>randomUUID());
+ for(const agent of [a,b]) work.save(agent,0,{kind:"delegation",name:"Writer",agent:"writer",instructions:"Edit"});
+ for(const factory of [f,g]) work.save(factory,0,{kind:"factory",name:"Weekly",steps:[{agent:"main",instructions:"Check",name:"Review"}]});
+ const group={kind:"team",name:"Content",body:"",memberIds:["main",a],lead:a};
+ for (const invalid of [{lead:b},{memberIds:[a,a]},{memberIds:[a,g]},{memberIds:[]}]){
+  assert.throws(()=>work.save(team,0,{...group,...invalid}));
+ }
+ assert.equal(work.runnable(work.save(team,0,group)),false);
+ assert.throws(()=>work.schedule(randomUUID(),team,"no",20),/OPERATION_UNAVAILABLE/);
+ assert.throws(()=>work.remove(a,1),/UNLINK_TEAMS_FIRST/);
+ const task={kind:"task",name:"Post",body:"",status:"open"};
+ assert.throws(()=>work.save(id,0,{...task,assigneeIds:[a,f]}),/LINK_CHANGED/);
+ const saved=work.save(id,0,{...task,assigneeIds:["main",b,"owner"],factoryIds:[f,g]});
+ assert.equal(saved.assignee,"main");assert.equal(saved.factoryId,f);
+ const next=work.save(id,1,{...task,status:"doing",factoryId:f});
+ assert.deepEqual(next.assigneeIds,saved.assigneeIds);
+ assert.deepEqual(next.factoryIds,saved.factoryIds);
+ for (const linked of [b,g]) assert.throws(()=>work.remove(linked,1),/UNLINK_TASKS_FIRST/);
+ const cleared=work.save(id,2,{...task,assignee:"owner",factoryIds:[]});
+ assert.equal(cleared.factoryId,null);assert.equal(cleared.assignee,"owner");assert.equal(cleared.assigneeIds,undefined);
+ for(const linked of [b,g,team,a]) work.remove(linked,1);
+});

@@ -14,17 +14,37 @@
     <main>
       <div id="factory-overview"></div>
       <header class="sat-tools" id="overview-heading">
-      <div id="automation-tabs" class="flex gap-2 flex-wrap" hidden aria-label="Automations">
-        <a href="/automations?tab=pulses">Pulses</a>
-        <a href="/automations?tab=scheduled-jobs">Scheduled Jobs</a>
-        <a href="/automations?tab=workflows">Workflows <small>Beta</small></a>
-      </div><h1 id="work-title">Work &amp; automations</h1><button id="new-entry" class="sat-create" hidden></button></header>
-      <div id="agent-tools" hidden class="sat-tools">
-       <input type="search" placeholder="Search agents..." aria-label="Search agents" id="agent-search">
-       <div role="group" aria-label="Agent layout"><button class="sat-chip" id="grid-view" aria-pressed="true">Grid</button> <button class="sat-chip" id="list-view" aria-pressed="false">List</button></div>
-      </div>
-      <div id="workflow-intro" hidden></div><div id="catalog"></div><dialog id="entry-modal" aria-labelledby="editor-heading">
-      <h2 id="editor-heading"></h2><div id="work-context"></div>
+      <h1 id="work-title">Work &amp; automations</h1><button id="new-entry" class="sat-create" hidden></button></header>
+      <div id="agent-view"></div>
+      <div id="skill-view"></div>
+      <dialog id="agent-run" aria-labelledby="agent-run-title">
+        <h2 id="agent-run-title">Run or schedule</h2>
+        <p id="agent-run-summary"></p>
+        <div id="agent-run-controls"></div>
+        <p id="agent-run-error" role="alert"></p>
+        <button type="button" id="agent-run-close">Close</button>
+      </dialog>
+      <div id="automation-header" class="atelier-theme"></div>
+      <dialog id="schedule-dialog" aria-labelledby="schedule-heading">
+        <h2 id="schedule-heading">Create scheduled job</h2>
+        <p id="schedule-note"></p>
+        <p id="schedule-empty" hidden>
+          Save a <a href="/automations?tab=pulses">pulse</a> or a
+          <a href="/automations?tab=workflows">workflow</a> first, then return here to schedule it.
+        </p>
+        <form id="schedule-form">
+          <label>Saved work<select id="schedule-operation" required></select></label>
+          <p id="schedule-models"></p>
+          <label>Brief for each run<textarea id="schedule-brief" rows="5" maxlength="6000" required></textarea></label>
+          <label>Repeat every (minutes)<input id="schedule-minutes" type="number" min="1" max="525600" required /></label>
+          <small>Runs start one interval after confirmation. Each run may use plan credits or incur API charges.</small>
+          <button type="submit" id="schedule-review">Review schedule</button>
+        </form>
+        <button type="button" id="schedule-cancel">Cancel</button>
+        <p id="schedule-error" role="alert"></p>
+      </dialog>
+      <div id="workflow-intro" class="atelier-theme" hidden></div><div id="catalog" class="atelier-theme"></div><dialog id="entry-modal" aria-labelledby="editor-heading">
+      <h2 id="editor-heading"></h2><div id="work-context"></div><p id="template-note" hidden></p>
       <form id="editor">
         <label
           >Type<select id="kind">
@@ -69,7 +89,7 @@
       <p role="status" id="status"></p>
       <h2 id="saved-title">Saved work</h2>
       <div id="entries"></div>
-      <h2>Schedules</h2>
+      <h2 id="schedules-title">Schedules</h2>
       <div id="timers"></div>
     </main>
   </body>

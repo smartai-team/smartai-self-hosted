@@ -1,0 +1,25 @@
+import { createRoot } from "react-dom/client";
+import { BuildNavIcon, ImagineNavIcon } from "../components/navigation";
+import {
+  BuildInfo, ImagineInfo, BuildIntro, SendIcon,
+  CHAT_COMPOSER_SHELL, IMAGINE_COMPOSER_SHELL, IMAGINE_INPUT, IMAGINE_TABS,
+} from "./CloudComposer";
+
+const composer = document.getElementById("composer");
+const route = location.pathname;
+if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
+  const build = route === "/build";
+  const imagine = route === "/imagine";
+  composer.className = imagine ? IMAGINE_COMPOSER_SHELL : CHAT_COMPOSER_SHELL;
+  if (build || imagine) {
+    createRoot(document.getElementById("mode-info")!).render(build ? <BuildInfo /> : <ImagineInfo />);
+  }
+  if (build) createRoot(document.getElementById("build-intro")!).render(<BuildIntro />);
+  if (imagine) {
+    document.getElementById("imagine-tabs")!.className = IMAGINE_TABS;
+    document.getElementById("prompt")!.className = IMAGINE_INPUT;
+  }
+  createRoot(document.getElementById("composer-icon")!).render(
+    build ? <BuildNavIcon /> : imagine ? <ImagineNavIcon /> : <SendIcon />
+  );
+}

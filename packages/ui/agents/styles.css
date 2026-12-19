@@ -1,0 +1,94 @@
+@keyframes teamsEmptyEnter {
+                  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+                  62% { opacity: 1; transform: translateY(-4px) scale(1.01); }
+                  100% { opacity: 1; transform: translateY(0) scale(1); }
+                }
+                @keyframes teamsFloatA {
+                  0%, 100% { transform: translate3d(0, 0, 0); }
+                  50% { transform: translate3d(0, -7px, 0); }
+                }
+                @keyframes teamsFloatB {
+                  0%, 100% { transform: translate3d(0, 0, 0); }
+                  50% { transform: translate3d(0, 6px, 0); }
+                }
+                @keyframes teamsGlowPulse {
+                  0%, 100% { box-shadow: 0 0 0 rgba(129, 140, 248, 0.0); }
+                  50% { box-shadow: 0 0 0.9rem rgba(129, 140, 248, 0.26); }
+                }
+                .teams-empty-enter-1 { animation: teamsEmptyEnter 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+                .teams-empty-enter-2 { animation: teamsEmptyEnter 620ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both; }
+                .teams-empty-enter-3 { animation: teamsEmptyEnter 640ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both; }
+                .teams-empty-enter-4 { animation: teamsEmptyEnter 680ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both; }
+                .teams-float-a { animation: teamsFloatA 5.8s ease-in-out infinite, teamsGlowPulse 4.4s ease-in-out infinite; }
+                .teams-float-b { animation: teamsFloatB 5.2s ease-in-out infinite 180ms, teamsGlowPulse 4.9s ease-in-out infinite 120ms; }
+                .teams-float-c { animation: teamsFloatA 6.4s ease-in-out infinite 320ms, teamsGlowPulse 5.3s ease-in-out infinite 280ms; }
+                .teams-float-d { animation: teamsFloatB 6.1s ease-in-out infinite 420ms, teamsGlowPulse 4.7s ease-in-out infinite 200ms; }
+@media (prefers-reduced-motion: reduce) {
+  .agents-page [class*="teams-"], .agents-page [class*="ping-snake"] { animation: none !important; }
+}
+.agents-page .teams-empty-enter-1 { container-type:inline-size; overflow:hidden; }
+@container(max-width: 480px) {
+  .agents-page .teams-empty-enter-1 > div.relative { width: 500px; zoom:.49; }
+}
+.sat-agent-screen :is(#entry-modal, #agent-run) h2 {
+  font-family: var(--mc-font-title);
+  font-size: 1.75rem;
+  margin-bottom: .75rem;
+}
+.sat-agent-screen :is(#work-context, #agent-run-summary, #agent-choice small) {
+  display: block;
+  color: var(--atelier-text-muted);
+  margin-block: .5rem;
+  font-size: .875rem;
+}
+.sat-agent-screen #editor label {
+  display: block;
+  margin-top: 1rem;
+  font-size: .9rem;
+  font-weight: 600;
+}
+.sat-agent-screen :is(#editor, #agent-run) :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  background: var(--atelier-field-bg);
+  color: var(--atelier-text);
+  font-size: 1rem;
+  font-weight: 400;
+  padding: .75rem 1rem;
+  border-radius: .75rem;
+  margin-top: .375rem;
+}
+.sat-agent-screen :is(#editor, #agent-run) :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--atelier-primary);
+}
+main.sat-agent-screen :is(#cancel,#agent-run-close), .sat-agent-screen #timers button {
+  background: var(--atelier-surface-muted);
+  color: var(--atelier-text);
+  font-size: .9rem;
+  padding: .625rem 1rem;
+  border-radius: 999px;
+}
+.sat-agent-screen h2:has(+#timers) {
+  margin-top: 2rem;
+  font-size: 1.25rem;
+}
+.sat-agent-screen #timers p {
+  margin-top: .75rem;
+  font-size: .9rem;
+}
+#agent-view { container-type: inline-size; }
+.agents-page .atelier-segment { flex-wrap: wrap; }
+.agents-page .teams-empty-enter-1 { min-height: 0; }
+.agents-page .teams-float-d span { white-space: nowrap; min-width: 2rem; }
+@container (max-width: 560px) {
+  .agents-page .sat-agent-grid { grid-template-columns: 1fr; }
+  .agents-page section .flex:has(>label input[type=search]) { flex-direction: column; align-items: stretch; }
+  .agents-page .atelier-segment-btn { padding-inline: .5rem; }
+  .agents-page [aria-label="Org chart canvas"] { height: min(56vh, 25rem); }
+}
+@container (max-width: 320px) {
+  .agents-page [role=tab] { padding-inline: .625rem; }
+  .agents-page .atelier-segment-btn { padding-inline: .4rem; }
+}
+.agents-page .teams-float-d + div { width: auto; white-space: nowrap; top: 0; }
+.agents-page .teams-empty-enter-1 span { font-size: .675rem; }

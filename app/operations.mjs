@@ -13,12 +13,18 @@ export function assignedModels(def) {
   if(def?.kind==="workflow"||def?.kind==="factory")return def.steps.map(s=>s.agentModel);
   return [];
 }
+const member = z.string().uuid().or(z.literal("main"));
+const assignee = member.or(z.literal("owner"));
+const links = (schema, min = 0) => z.array(schema).min(min).max(64)
+  .refine(ids => new Set(ids).size === ids.length, "Duplicate link");
 export const operationSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("task"),
     projectId: z.string().uuid().nullable().optional(),
     factoryId: z.string().uuid().nullable().optional(),
-    assignee: z.string().uuid().or(z.literal("owner")).nullable().optional(),
+    assignee: assignee.nullable().optional(),
+    assigneeIds: links(assignee).optional(),
+    factoryIds: links(z.string().uuid()).optional(),
     priority: z.enum(["p0","p1","p2","p3"]).optional(),
     storyPoints: z.union([1,2,3,5,8,13,21].map(n=>z.literal(n))).nullable().optional(),
     needsApproval: z.boolean().optional(),
@@ -34,6 +40,13 @@ export const operationSchema = z.discriminatedUnion("kind", [
     published: z.boolean(),
     favorite: z.boolean().optional(),
     archived: z.boolean().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("team"),
+    name,
+    body: z.string().max(6000),
+    memberIds: links(member, 1),
+    lead: member.optional(),
   }),
   z.strictObject({
     kind: z.literal("project"),
@@ -88,11 +101,22 @@ export function workspaceOperations(db) {
     };
     if (value.kind === "artifact") preserve(["favorite", "archived"]);
     if (value.kind === "factory") preserve(["objective"]);
+    const validMember = id => id === "main" || get(id)?.kind === "delegation";
+    if (value.kind === "team") {
+      if (!value.memberIds.every(validMember) || (value.lead && !value.memberIds.includes(value.lead)))
+        throw Error("LINK_CHANGED");
+    }
     if (value.kind === "task") {
       preserve(["projectId","factoryId","assignee","priority","storyPoints","needsApproval"]);
-      for (const [key, kind] of [["projectId","project"],["factoryId","factory"],["assignee","delegation"]]) {
-        if (value[key] && value[key] !== "owner" && get(value[key])?.kind !== kind) throw Error("LINK_CHANGED");
+      // Keep legacy clients' primary links in sync without losing other members on a status update.
+      for (const [primary, list] of [["factoryId","factoryIds"],["assignee","assigneeIds"]]) {
+        if (value[list]) value[primary] = value[list][0] ?? null;
+        else if (old?.[list] && old[primary] === value[primary]) value[list] = old[list];
+        const ids = value[list] ?? (value[primary] ? [value[primary]] : []);
+        if (!ids.every(link => primary === "assignee" ? link === "owner" || validMember(link) : get(link)?.kind === "factory"))
+          throw Error("LINK_CHANGED");
       }
+      if (value.projectId && get(value.projectId)?.kind !== "project") throw Error("LINK_CHANGED");
       if (value.dueAt === undefined && old?.dueAt) value.dueAt = old.dueAt;
       if (value.status === "done") {
         value.completedAt = old?.status === "done" ? old.completedAt : new Date().toISOString();
@@ -120,7 +144,12 @@ export function workspaceOperations(db) {
     db.exec("BEGIN IMMEDIATE");
     try {
       const field = {project:"projectId", factory:"factoryId", delegation:"assignee"}[get(id)?.kind];
-      if (field && db.prepare("SELECT 1 FROM operations WHERE json_extract(value, '$.kind')='task' AND json_extract(value, ?) = ? LIMIT 1").get("$."+field,id))
+      if (field === "assignee" && db.prepare(`SELECT 1 FROM operations o, json_each(o.value,'$.memberIds') m
+        WHERE json_extract(o.value,'$.kind')='team' AND m.value=? LIMIT 1`).get(id))
+        throw Error("UNLINK_TEAMS_FIRST");
+      if (field && db.prepare(`SELECT 1 FROM operations o WHERE json_extract(o.value, '$.kind')='task' AND
+        (json_extract(o.value, ?) = ? OR EXISTS (SELECT 1 FROM json_each(o.value, ?) WHERE value=?)) LIMIT 1`)
+        .get("$."+field,id,field === "assignee" ? "$.assigneeIds" : "$.factoryIds",id))
         throw Error("UNLINK_TASKS_FIRST");
       if (
         !db
@@ -136,7 +165,7 @@ export function workspaceOperations(db) {
     }
   }
   const runnable = (entry) =>
-    entry && !["task", "artifact", "project"].includes(entry.kind);
+    entry && !["task", "artifact", "project", "team"].includes(entry.kind);
   function schedule(id, operation, brief, minutes, now = Date.now()) {
     if (!runnable(get(operation))) throw Error("OPERATION_UNAVAILABLE");
     if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 525600)

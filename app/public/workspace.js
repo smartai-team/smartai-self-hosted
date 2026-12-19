@@ -215,6 +215,7 @@ async function load() {
 }
 function showRuns() {
   $("chat-intro").hidden=!!$("agent-picker").value||route!=="chat"||state.runs.some(r=>r.feature==="chat")||!!$("prompt").value||!!location.search;
+  $("build-intro").hidden=route!=="build"||state.runs.some(r=>r.feature==="build")||!!$("prompt").value||!!location.search;
   $("runs").dataset.page=route;
   if (route === "imagine") {
     $("imagine-tabs").hidden = false;

@@ -109,3 +109,5 @@ SOFTWARE.
 ## Optional code execution
 
 The workspace uses Runno Sandbox and Runno WASI (MIT), just-bash (Apache-2.0) and modern-tar. The pinned packages retain their license files. Runno supplies the Python and QuickJS WebAssembly runtimes. See [Runno](https://github.com/taybenlor/runno), [Python](https://docs.python.org/3/license.html), [QuickJS](https://bellard.org/quickjs/) and [just-bash](https://github.com/vercel-labs/just-bash).
+
+The self-hosted connector catalog uses selected [Simple Icons 16.41.0](https://github.com/simple-icons/simple-icons/tree/16.41.0) SVGs under CC0-1.0, site favicons and product marks to identify the corresponding services. Product names and marks belong to their respective owners. Inclusion does not imply endorsement. The workspace serves these assets locally.

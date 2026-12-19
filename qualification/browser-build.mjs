@@ -71,7 +71,7 @@ try {
   await page.getByText("Phone width").click();
   assert.equal((await page.locator("iframe").boundingBox()).width, 390);
   const original = new URL(page.url()).searchParams.get("run");
-  await page.getByText("Page source", {exact:true}).click();
+  await page.locator("#detail summary").filter({hasText:/^Page source$/}).click();
   const download = page.waitForEvent("download");
   await page.getByText("Download source", {exact:false}).click();
   assert.match((await download).suggestedFilename(), /\.html\.txt$/);
@@ -123,7 +123,34 @@ try {
   await page.goto(origin+"/artifacts");
   const website=page.getByRole("link",{name:/Open in Build/}).first();
   await website.waitFor();
-  assert.equal(await page.locator("iframe").count(),0);
+  const previews = page.locator(".artifacts-gallery iframe");
+  assert.equal(await previews.count(), 5);
+  for (const preview of await previews.all()) {
+    assert.equal(await preview.getAttribute("sandbox"), "");
+    assert.equal(await preview.getAttribute("referrerpolicy"), "no-referrer");
+    assert.match(await preview.getAttribute("src"), /^\/api\/runs\/[0-9a-f-]+\/preview$/);
+  }
+  const thumbnail = previews.first().contentFrame();
+  await thumbnail.getByRole("heading", {name: "Project"}).waitFor();
+  assert.equal(await thumbnail.locator("h1").evaluate(el => getComputedStyle(el).color), "rgb(0, 0, 255)");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const card = page.locator(".artifacts-gallery article").first();
+  await card.getByRole("button", {name: /^Open preview:/}).press("Enter");
+  const viewer = page.locator("dialog iframe");
+  await viewer.contentFrame().getByRole("heading", {name: "Project"}).waitFor();
+  assert.equal(await viewer.getAttribute("sandbox"), "");
+  assert.equal(await viewer.getAttribute("src"), await previews.first().getAttribute("src"));
+  await page.keyboard.press("Escape");
+  await viewer.waitFor({ state: "detached" });
+  const originalCard = page.locator(".artifacts-gallery article").filter({
+    has: page.locator('a[href="/build?run=' + original + '"]'),
+  });
+  await originalCard.getByRole("button", { name: "Open artifact" }).click();
+  await viewer.contentFrame().getByRole("heading", {name: "First"}).waitFor();
+  assert.equal(await viewer.contentFrame().locator("a").getAttribute("href"), null);
+  assert.equal(await viewer.getAttribute("sandbox"), "");
+  assert.notEqual(await page.title(), "changed");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await website.click();
   await frame.getByRole("heading",{name:"Project"}).waitFor();
   assert.equal(calls.length,5);

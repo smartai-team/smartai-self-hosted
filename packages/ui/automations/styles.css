@@ -1,0 +1,211 @@
+@keyframes pulsesEmptyEnter {
+                  0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+                  62% { opacity: 1; transform: translateY(-4px) scale(1.01); }
+                  100% { opacity: 1; transform: translateY(0) scale(1); }
+                }
+                @keyframes pulsesFloatA {
+                  0%, 100% { transform: translate3d(0, 0, 0); }
+                  50% { transform: translate3d(0, -7px, 0); }
+                }
+                @keyframes pulsesStackDriftUp {
+                  0%, 100% { transform: rotate(var(--pulse-rot, 0deg)) translate3d(0, 0, 0); }
+                  50% { transform: rotate(var(--pulse-rot, 0deg)) translate3d(0, -6px, 0); }
+                }
+                @keyframes pulsesStackDriftDown {
+                  0%, 100% { transform: rotate(var(--pulse-rot, 0deg)) translate3d(0, 0, 0); }
+                  50% { transform: rotate(var(--pulse-rot, 0deg)) translate3d(0, 5px, 0); }
+                }
+                @keyframes pulsesGlowPulse {
+                  0%, 100% { box-shadow: 0 0 0 rgba(129, 140, 248, 0.0); }
+                  50% { box-shadow: 0 0 0.9rem rgba(129, 140, 248, 0.26); }
+                }
+                @keyframes pulsesHeartBeat {
+                  0%, 100% { transform: scale(1); }
+                  9% { transform: scale(1.16); }
+                  16% { transform: scale(0.96); }
+                  26% { transform: scale(1.22); }
+                  38% { transform: scale(1); }
+                }
+                @keyframes pulsesHeartRipple {
+                  0% { transform: scale(0.42); opacity: 0.42; }
+                  58% { transform: scale(2.2); opacity: 0; }
+                  100% { transform: scale(2.2); opacity: 0; }
+                }
+                @keyframes pulsesSweepCatch {
+                  0%, 14% { border-color: var(--atelier-border); box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12); }
+                  22%, 34% {
+                    border-color: color-mix(in srgb, var(--atelier-primary) 52%, var(--atelier-border));
+                    box-shadow: 0 0 0 1px color-mix(in srgb, var(--atelier-primary) 28%, transparent), 0 12px 28px color-mix(in srgb, var(--atelier-primary) 22%, transparent);
+                  }
+                  48%, 100% { border-color: var(--atelier-border); box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12); }
+                }
+                @keyframes pulsesStackCatch {
+                  0%, 48% { filter: brightness(1); }
+                  56%, 68% { filter: brightness(1.07) saturate(1.1); }
+                  82%, 100% { filter: brightness(1); }
+                }
+                .pulses-empty-enter-1 { animation: pulsesEmptyEnter 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+                .pulses-empty-enter-2 { animation: pulsesEmptyEnter 620ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both; }
+                .pulses-empty-enter-3 { animation: pulsesEmptyEnter 640ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both; }
+                .pulses-empty-enter-4 { animation: pulsesEmptyEnter 680ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both; }
+                .pulses-float-a { animation: pulsesFloatA 5.8s ease-in-out infinite, pulsesSweepCatch 2.7s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+                .pulses-float-c { animation: pulsesFloatA 6.4s ease-in-out infinite 320ms, pulsesGlowPulse 5.3s ease-in-out infinite 280ms; }
+                .pulses-stack-a {
+                  transform: rotate(var(--pulse-rot, 0deg));
+                  will-change: transform;
+                  animation: pulsesStackDriftUp 5.8s ease-in-out infinite both, pulsesStackCatch 2.7s ease-in-out infinite both;
+                }
+                .pulses-stack-b {
+                  transform: rotate(var(--pulse-rot, 0deg));
+                  will-change: transform;
+                  animation: pulsesStackDriftDown 6.2s ease-in-out infinite 120ms both, pulsesStackCatch 2.7s ease-in-out 90ms infinite both;
+                }
+                .pulses-heart-wrap { width: 3.1rem; height: 3.1rem; }
+                .pulses-heart-ripple {
+                  position: absolute;
+                  inset: -0.35rem;
+                  border-radius: 9999px;
+                  border: 1.5px solid color-mix(in srgb, var(--atelier-primary) 55%, #fb7185);
+                  animation: pulsesHeartRipple 2.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+                }
+                .pulses-heart-ripple-b { animation-delay: 0.28s; }
+                .pulses-heart {
+                  position: relative;
+                  z-index: 1;
+                  display: flex;
+                  height: 100%;
+                  width: 100%;
+                  align-items: center;
+                  justify-content: center;
+                  animation: pulsesHeartBeat 2.7s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+                  transform-origin: center;
+                  will-change: transform;
+                  filter: drop-shadow(0 8px 16px color-mix(in srgb, #fb7185 28%, transparent));
+                }
+                .pulses-signal-rail {
+                  fill: none;
+                  stroke: color-mix(in srgb, var(--atelier-primary) 70%, #c4b5fd);
+                  stroke-width: 2;
+                  stroke-linecap: round;
+                  opacity: 0.88;
+                }
+                .pulses-signal-flow {
+                  fill: none;
+                  stroke: url(#pulsesSignalGrad);
+                  stroke-width: 3.4;
+                  stroke-linecap: round;
+                  filter: url(#pulsesSignalGlow);
+                }
+                @media (prefers-reduced-motion: reduce) {
+                  .pulses-heart,
+                  .pulses-heart-ripple,
+                  .pulses-float-a,
+                  .pulses-stack-a,
+                  .pulses-stack-b { animation: none !important; }
+                  .pulses-signal-orb,
+                  .pulses-signal-flow { display: none !important; }
+                }
+
+@keyframes cronsEmptyEnter {
+                0% { opacity: 0; transform: translateY(14px) scale(0.96); }
+                62% { opacity: 1; transform: translateY(-4px) scale(1.01); }
+                100% { opacity: 1; transform: translateY(0) scale(1); }
+              }
+              @keyframes cronsFloatA {
+                0%, 100% { transform: translate3d(0, 0, 0); }
+                50% { transform: translate3d(0, -6px, 0); }
+              }
+              @keyframes cronsFloatB {
+                0%, 100% { transform: translate3d(0, 0, 0); }
+                50% { transform: translate3d(0, 5px, 0); }
+              }
+              @keyframes cronsTickCatch {
+                0%, 8% { border-color: var(--atelier-border); background: var(--atelier-surface-muted); }
+                14%, 28% {
+                  border-color: color-mix(in srgb, var(--atelier-primary) 48%, var(--atelier-border));
+                  background: color-mix(in srgb, var(--atelier-primary) 10%, var(--atelier-surface-muted));
+                }
+                40%, 100% { border-color: var(--atelier-border); background: var(--atelier-surface-muted); }
+              }
+              @keyframes cronsWorkCatch {
+                0%, 16% { border-color: var(--atelier-border); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08); }
+                24%, 40% {
+                  border-color: color-mix(in srgb, var(--atelier-primary) 50%, var(--atelier-border));
+                  box-shadow: 0 0 0 1px color-mix(in srgb, var(--atelier-primary) 22%, transparent), 0 10px 22px color-mix(in srgb, var(--atelier-primary) 16%, transparent);
+                }
+                56%, 100% { border-color: var(--atelier-border); box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08); }
+              }
+              .crons-empty-enter-1 { animation: cronsEmptyEnter 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+              .crons-empty-enter-2 { animation: cronsEmptyEnter 620ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both; }
+              .crons-empty-enter-3 { animation: cronsEmptyEnter 640ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both; }
+              .crons-empty-enter-4 { animation: cronsEmptyEnter 680ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both; }
+              .crons-float-a { animation: cronsFloatA 5.8s ease-in-out infinite; }
+              .crons-float-b { animation: cronsFloatB 5.2s ease-in-out infinite 160ms, cronsWorkCatch 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+              .crons-float-c { animation: cronsFloatA 6.2s ease-in-out infinite 280ms, cronsWorkCatch 2.8s cubic-bezier(0.22, 1, 0.36, 1) 0.28s infinite; }
+              .crons-float-d { animation: cronsFloatB 5.6s ease-in-out infinite 360ms, cronsWorkCatch 2.8s cubic-bezier(0.22, 1, 0.36, 1) 0.56s infinite; }
+              .crons-tick-a { animation: cronsTickCatch 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+              .crons-tick-b { animation: cronsTickCatch 2.8s cubic-bezier(0.22, 1, 0.36, 1) 0.28s infinite; }
+              .crons-tick-c { animation: cronsTickCatch 2.8s cubic-bezier(0.22, 1, 0.36, 1) 0.56s infinite; }
+              .crons-signal-rail {
+                fill: none;
+                stroke: color-mix(in srgb, var(--atelier-primary) 70%, #c4b5fd);
+                stroke-width: 2;
+                stroke-linecap: round;
+                opacity: 0.82;
+              }
+              .crons-signal-flow {
+                fill: none;
+                stroke: url(#cronsSignalGrad);
+                stroke-width: 3.2;
+                stroke-linecap: round;
+                filter: url(#cronsSignalGlow);
+              }
+              @media (prefers-reduced-motion: reduce) {
+                .crons-float-a,
+                .crons-float-b,
+                .crons-float-c,
+                .crons-float-d,
+                .crons-tick-a,
+                .crons-tick-b,
+                .crons-tick-c { animation: none !important; }
+                .crons-signal-flow,
+                .crons-signal-orb { display: none !important; }
+              }
+
+/* Keep the operations shell from overriding shared Cloud card styles. */
+#workflow-intro article { padding: 0; margin: 0; }
+#workflow-intro h2 { margin: 0 0 1rem; font-size: 1rem; }
+#workflow-intro p { margin: .25rem 0 0; line-height: 1.25rem; }
+#automation-header { margin-bottom: 1rem; }
+#schedule-dialog { max-height: 90dvh; overflow-y: auto; }
+#schedule-dialog select { text-overflow: ellipsis; }
+#schedule-dialog [role="alert"] { color: var(--atelier-danger); }
+#schedule-dialog h2 { margin-top: 0; }
+#automation-header [role="tab"]:not([aria-selected="true"]) {
+  background-color: var(--atelier-surface);
+  border-color: var(--atelier-border);
+  color: var(--atelier-text);
+}
+
+/* Fit the shared illustrations without overflowing the mobile shell. */
+:is(.pulses-empty-enter-1,.crons-empty-enter-1) { container-type: inline-size; overflow: hidden; }
+@container (max-width: 539px) {
+  :is(.pulses-empty-enter-1,.crons-empty-enter-1) > div.relative {
+    width: 544px;
+    transform-origin: top left;
+    zoom: .42;
+  }
+}
+@container (min-width: 275px) and (max-width: 539px) {
+  :is(.pulses-empty-enter-1,.crons-empty-enter-1) > div.relative { zoom: .50; }
+}
+@container (min-width: 340px) and (max-width: 539px) {
+  :is(.pulses-empty-enter-1,.crons-empty-enter-1) > div.relative { zoom: .62; }
+}
+@container (min-width: 420px) and (max-width: 539px) {
+  :is(.pulses-empty-enter-1,.crons-empty-enter-1) > div.relative { zoom: .77; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.pulses-empty-enter-1,.crons-empty-enter-1), :is(.pulses-empty-enter-1,.crons-empty-enter-1) * { animation: none !important; }
+  :is(.pulses-signal-flow,.pulses-signal-orb,.crons-signal-flow) { display: none; }
+}

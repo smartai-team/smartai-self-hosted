@@ -60,25 +60,29 @@ try {
   await button("Create your first task").waitFor();
   await shot("tasks-empty");
   await go("/tasks/projects");
-  await button("＋ New project").click();
+  await button("Create your first project").click();
   await page.getByLabel("Project name").fill("Launch");
   await button("Create project").click();
   await button("Add task").click();
-  assert.equal(
-    await page
-      .locator("dialog select")
-      .nth(1)
-      .locator("option:checked")
-      .innerText(),
-    "Launch",
-  );
+  const taskModal = page.locator('[role="dialog"].mc-task-create-modal-overlay');
+  const projectField = taskModal.getByRole("button", { name: "Project", exact: true });
+  await projectField.getByText("Launch", { exact: true }).waitFor();
+  assert.equal(await taskModal.getByText("Ping Assignee").count(), 0);
+  await button("Assignees: Unassigned").click();
+  const picker = page.locator(".mc-assignees-select-menu");
+  await picker.getByRole("checkbox", { name: "Main" }).check();
+  await picker.getByRole("checkbox", { name: /Owner/ }).check();
+  await page.keyboard.press("Escape");
+  await button("Assignees: Main, Owner").waitFor();
   await page.locator("#name").fill("Check calendar");
   for (const label of ["The basics", "Details", "Timing"])
     await page.getByText(label, { exact: true }).waitFor();
   await shot("task-create");
   await button("Continue").click();
-  await page.getByLabel("Story points").selectOption("5");
-  await page.getByLabel("Priority").selectOption("p1");
+  await button("Story points").click();
+  await page.getByRole("option", { name: "5", exact: true }).click();
+  await button("Priority").click();
+  await page.getByRole("option", { name: "P1 — High", exact: true }).click();
   await button("Continue").click();
   await button("Due date: No deadline").click();
   await page
@@ -108,11 +112,8 @@ try {
   assert(project);
   await go("/tasks?new=1&project=" + project);
   await page.locator("#name").waitFor();
-  assert.equal(
-    await page.locator("dialog select").nth(1).inputValue(),
-    project,
-  );
-  await button("Cancel").click();
+  await projectField.getByText("Launch", { exact: true }).waitFor();
+  await taskModal.getByRole("button", { name: "Close" }).click();
   await go("/tasks/calendar?project=" + project);
   await page
     .locator(".sat-month section")
@@ -120,19 +121,18 @@ try {
     .locator("button")
     .first()
     .click();
-  assert.equal(
-    await page.locator("dialog select").nth(1).inputValue(),
-    project,
-  );
-  await button("Cancel").click();
+  await projectField.getByText("Launch", { exact: true }).waitFor();
+  await taskModal.getByRole("button", { name: "Close" }).click();
 
   await button("Check calendar").click();
+  await button("Assignees: Main, Owner").waitFor();
   await button("Continue").click();
-  assert.equal(await page.getByLabel("Story points").inputValue(), "5");
-  assert.equal(await page.getByLabel("Priority").inputValue(), "p1");
+  await button("Story points").getByText("5", { exact: true }).waitFor();
+  await button("Priority").getByText("P1 — High", { exact: true }).waitFor();
   await button("Continue").click();
   assert(await page.getByLabel("Needs your OK before done").isChecked());
-  await button("Cancel").click();
+  await taskModal.getByRole("button", { name: "Close" }).click();
+  await taskModal.waitFor({ state: "detached" });
   await go("/artifacts");
   await button("Try artifacts demo").waitFor();
   await shot("artifacts-empty");
@@ -153,15 +153,30 @@ try {
   await button("Save").click();
   await button("Favorite Sprint report").click();
   await button("Favorites (1)").click();
-  await page.getByText("Sprint report").click();
-  assert.equal(await page.locator("dialog p").innerText(), large);
+  const documentCard = page.locator(".artifacts-gallery article");
+  assert.equal(await documentCard.locator("pre").innerText(), large.slice(0, 1600));
+  assert.equal(await documentCard.locator("pre b").count(), 0);
+  await button("Open preview: Sprint report").press("Enter");
+  assert.equal(await page.locator("dialog pre").innerText(), large);
+  assert.equal(await page.locator("dialog pre b").count(), 0);
+  await shot("artifacts-document");
   await button("Close").click();
-  await button("Archive").click();
+  await page.getByText("Sprint report").click();
+  await page.locator("dialog").getByRole("button", { name: "Edit" }).click();
+  assert.equal(await page.locator("dialog textarea").inputValue(), large);
+  assert.equal(await page.getByLabel("Publish this text at a public link").isChecked(), false);
+  await button("Close").click();
+  await button("Artifact actions").click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
   await page.getByText("No favorite artifacts yet").waitFor();
   await page.reload();
   await page.getByLabel("Show archived").check();
-  await button("Restore").click();
-  await page.getByText("Private · Document", { exact: true }).waitFor();
+  await button("Artifact actions").click();
+  await page.getByRole("menuitem", { name: "Restore" }).click();
+  await documentCard.getByText("Archived", { exact: true }).waitFor({ state: "hidden" });
+  await documentCard.getByText("Private", { exact: true }).waitFor();
+  await documentCard.getByText("Document", { exact: true }).waitFor();
+  assert.equal(await button("Favorite Sprint report").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator('[href^="/published/"]').count(), 0);
   await go("/factories");
   await button("＋ New factory").waitFor();

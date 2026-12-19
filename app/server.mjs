@@ -259,6 +259,17 @@ export function startWorkspace(env = process.env) {
         res.writeHead(303,{Location:destination,"Set-Cookie":"sat_plan=; Max-Age=0; HttpOnly; Path=/auth/callback; SameSite=Lax"});
         return res.end();
       }
+      if (req.method === "GET" && /^\/brand\/(?:connectors|automations\/(?:templates|workflow-templates))\/[a-z0-9_-]+\.(?:png|jpg|svg)$/.test(path)) {
+        const type = {png:"image/png",jpg:"image/jpeg",svg:"image/svg+xml"}[path.split(".").pop()];
+        try {
+          const data = await readFile(new URL("../dist/web" + path, import.meta.url));
+          res.writeHead(200, {"Content-Type":type, "Cache-Control":"private, max-age=3600"});
+          return res.end(data);
+        } catch (e) {
+          if (e.code === "ENOENT") return reply(404,{error:"NOT_FOUND"});
+          throw e;
+        }
+      }
       if (req.method === "GET" && staticFiles.has(path)) {
         const [name, type, compiled] = staticFiles.get(path);
         const data = await readFile(
@@ -307,7 +318,7 @@ export function startWorkspace(env = process.env) {
             `).all()
           } : {}),
           agentModels:choices(), activeDelegations: workspace.db.prepare(`
-          SELECT parent.id, json_extract(parent.operation,'$.name') AS name, json_extract(child.operation,'$.role') AS role
+          SELECT parent.id, json_extract(parent.operation,'$.id') AS operationId, json_extract(parent.operation,'$.name') AS name, json_extract(child.operation,'$.role') AS role
           FROM runs child JOIN runs parent ON parent.id=json_extract(child.operation,'$.parent')
           WHERE child.feature='agent' AND child.status='running' AND parent.status='running' AND parent.feature='delegation'
           ORDER BY child.rowid DESC LIMIT 1`).all(), dailyTokens: workspace.db.prepare("SELECT day,tokens FROM daily_tokens WHERE day >= date('now','-6 days') ORDER BY day").all(), entries: rankedOperations(), schedules: workspace.db.prepare("SELECT * FROM timers ORDER BY next").all() });
@@ -551,7 +562,7 @@ export function startWorkspace(env = process.env) {
           return reply(202, run);
         } catch (e) {
           if (e.name === "ZodError") return reply(400, { error: "INVALID_DEFINITION" });
-          if (["UNLINK_TASKS_FIRST","LINK_CHANGED","STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
+          if (["UNLINK_TEAMS_FIRST","UNLINK_TASKS_FIRST","LINK_CHANGED","STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
             return reply(409, { error: e.message });
           throw e;
         }
