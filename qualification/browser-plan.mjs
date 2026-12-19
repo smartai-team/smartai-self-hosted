@@ -51,7 +51,33 @@ try{
     const params=new URLSearchParams({client_id:"issued",state:state.params.get("state"),code:"fixture"});
     return route.fulfill({status:302,headers:{location:state.redirect+"?"+params}});
   });
-  await page.goto(origin+"/chat");
+  const attempts=[];
+  const watch=request=>{if(request.method()==="POST")attempts.push(new URL(request.url()).pathname)};
+  page.on("request",watch);
+  for(const [path,selector] of [["/","chat-intro"],["/build","build-intro"],["/imagine","image-inspiration"],["/chat","chat-intro"]]){
+    await page.goto(origin+path);
+    await page.locator("#"+selector).waitFor();
+    await page.locator("#connect-plan").waitFor();
+    assert.equal(await page.locator("#runtime-form").isVisible(),false);
+    assert.equal(await page.locator("#submit").isDisabled(),true);
+    assert.equal(await page.locator("#prompt").isEditable(),false);
+    if(path==="/imagine"){
+      await page.getByRole("button",{name:"Use Character sheet",exact:true}).click();
+      assert.match(await page.inputValue("#prompt"),/character sheet/i);
+      await page.click("#history-tab");
+      await page.getByLabel("Search generations").waitFor();
+      await page.click("#composer-tab");
+      assert.equal(await page.locator("#project-browser").isVisible(),false);
+    }
+    await page.evaluate(()=>{
+      document.getElementById("prompt").value="A sample draft";
+      document.getElementById("run-form").requestSubmit();
+    });
+    await page.locator("#prompt").press("Enter");
+  }
+  assert.deepEqual(attempts,[]);
+  assert.equal(state.calls,0);
+  page.off("request",watch);
   await page.locator("#connect-plan").click();
   await page.locator("#plan-ok").click();
   assert.equal(state.calls,0);
@@ -75,7 +101,12 @@ try{
   await page.locator("#disconnect-plan").click();
   await page.getByText("Disconnected.",{exact:true}).waitFor();
   assert.equal(await page.locator("#runtime-form").isVisible(),false);
-  console.log("Plan browser sign-in, model selection, three simulated runtime responses, reload and disconnect passed");
+  await page.goto(origin+"/chat");
+  await page.locator("#connect-plan").waitFor();
+  await page.locator("#chat-intro").waitFor();
+  assert.equal(await page.locator("#submit").isDisabled(),true);
+  assert.equal(state.calls,3);
+  console.log("Disconnected previews, plan browser sign-in, model selection, three simulated runtime responses, reload and disconnect passed");
 }finally{
   globalThis.fetch=original;
   await browser?.close();

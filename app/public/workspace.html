@@ -21,7 +21,7 @@
           <p id="plan-notice"></p>
           <button id="connect-plan" type="button">Continue with ChatGPT</button>
           <button id="disconnect-plan" type="button">Disconnect</button>
-          <p><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></p>
+          <p class="plan-usage"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></p>
           <dialog id="plan-welcome" aria-labelledby="welcome-heading">
             <h2 id="welcome-heading">Your ChatGPT plan is connected</h2>
             <p>Eligible requests use your plan or credits, including scheduled runs. Manage usage in ChatGPT settings.</p>
@@ -97,7 +97,7 @@
             <label for="prompt" id="brief-label">Brief</label>
             <textarea id="prompt" rows="3" maxlength="6000" required></textarea>
             <span id="composer-icon" aria-hidden="true"></span>
-            <div id="run-button"><button id="submit" type="submit">Run</button></div>
+            <fieldset id="run-button" disabled><button id="submit" type="submit">Run</button></fieldset>
           </div>
         </form>
         <details id="memory-panel" hidden>
@@ -151,6 +151,8 @@
         </details>
         <h2 id="recent-title">Recent runs</h2>
         <div id="runs"></div>
+        <div id="image-history" class="atelier-theme" hidden></div>
+        <div id="image-inspiration" class="atelier-theme" hidden></div>
 
       </section>
       <p role="status" id="status" aria-live="polite"></p>

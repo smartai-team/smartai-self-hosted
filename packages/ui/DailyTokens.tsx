@@ -5,7 +5,7 @@ const dayMs = 86400000;
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const label = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
-export function DailyTokens({ series, days = 7, end = Date.now() }: { series?: Day[]; days?: number; end?: number }) {
+export function DailyTokens({ series, days = 7, end = Date.now(), timezone = "UTC" }: { series?: Day[]; days?: number; end?: number; timezone?: string }) {
   const [selected, select] = useState<string>();
   if (!series || !Number.isFinite(end) || !Number.isInteger(days) || days < 1 || days > 180) return null;
   const byDay = new Map(series.filter(d => Number.isSafeInteger(d.tokens) && d.tokens >= 0).map(d => [d.day, d.tokens]));
@@ -32,6 +32,7 @@ export function DailyTokens({ series, days = 7, end = Date.now() }: { series?: D
         <path d="m6 9 6 6 6-6"/>
       </svg>
     </summary>
+    {!byDay.size ? <p className="text-sm text-[color:var(--atelier-text-muted)]">No token usage reported for this period.</p> : <>
     <div className="mt-3 flex items-end" style={{height:72}} onMouseLeave={() => select(undefined)}>
       {points.map((p, index) => <button type="button" key={p.key}
         tabIndex={index === 0 ? 0 : -1}
@@ -42,7 +43,7 @@ export function DailyTokens({ series, days = 7, end = Date.now() }: { series?: D
           const target = step > 0 ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling;
           if (target instanceof HTMLButtonElement) target.focus();
         }}
-        aria-label={p.key + " UTC, " + (p.value !== undefined ? p.value.toLocaleString() + " tokens" : "no report")}
+        aria-label={p.key + " " + timezone + ", " + (p.value !== undefined ? p.value.toLocaleString() + " tokens" : "no report")}
         className="flex h-full min-w-0 flex-1 items-end justify-center focus-visible:outline-offset-2"
         onMouseEnter={() => select(p.key)} onFocus={() => select(p.key)} onBlur={() => select(undefined)} onClick={() => select(p.key)}>
         <span style={{width:"78%",maxWidth:40,borderRadius:4,height:p.value ? Math.max(4,100*p.value/peak)+"%" : 2,
@@ -50,8 +51,9 @@ export function DailyTokens({ series, days = 7, end = Date.now() }: { series?: D
       </button>)}
     </div>
     <div className="mt-2 flex justify-between text-xs text-[color:var(--atelier-text-muted)]">
-      <span>{label.format(points[0].date)}</span><span>UTC</span><span>{label.format(points[days-1].date)}</span>
+      <span>{label.format(points[0].date)}</span><span>{timezone}</span><span>{label.format(points[days-1].date)}</span>
     </div>
+    </>}
     </details>
   </section>;
 }

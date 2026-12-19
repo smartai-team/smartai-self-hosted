@@ -125,14 +125,19 @@ try {
   await taskModal.getByRole("button", { name: "Close" }).click();
 
   await button("Check calendar").click();
-  await button("Assignees: Main, Owner").waitFor();
-  await button("Continue").click();
-  await button("Story points").getByText("5", { exact: true }).waitFor();
-  await button("Priority").getByText("P1 — High", { exact: true }).waitFor();
-  await button("Continue").click();
-  assert(await page.getByLabel("Needs your OK before done").isChecked());
-  await taskModal.getByRole("button", { name: "Close" }).click();
-  await taskModal.waitFor({ state: "detached" });
+  const detail = page.getByRole("dialog",{name:"Task details"});
+  await detail.getByRole("button",{name:"Assignees: Main, Owner"}).waitFor();
+  await detail.getByRole("button",{name:"Story points: 5"}).waitFor();
+  await detail.getByRole("button",{name:"Priority: P1 · High"}).waitFor();
+  assert(await detail.getByLabel("Requires approval before Done").isChecked());
+  await detail.getByRole("textbox",{name:"Description"}).fill("Revised task details");
+  await detail.getByRole("button",{name:"Save",exact:true}).click();
+  await detail.waitFor({state:"detached"});
+  await page.reload();
+  await button("Check calendar").click();
+  assert.equal(await detail.getByRole("textbox",{name:"Description"}).inputValue(),"Revised task details");
+  await detail.getByRole("button", { name: "Close" }).click();
+  await detail.waitFor({ state: "detached" });
   await go("/artifacts");
   await button("Try artifacts demo").waitFor();
   await shot("artifacts-empty");
@@ -187,7 +192,7 @@ try {
   await page.getByLabel("Step name").fill("Review");
   await page.getByLabel("Agent role", { exact: true }).fill("writer");
   await page.getByLabel("Step instructions").fill("Check facts");
-  await button("Save").click();
+  await button("Create factory").click();
   await page.getByRole("link", { name: /Open floor/ }).click();
   await page.getByRole("link", { name: /Add a task/ }).click();
   await page.locator("#name").fill("Edit brief");

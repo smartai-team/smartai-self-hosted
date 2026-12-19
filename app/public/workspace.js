@@ -4,6 +4,8 @@ const $ = (id) => document.getElementById(id);
 const memory=setupMemory(api);
 let state;
 let showHistory = false;
+let providerReady = false;
+let previewOnly = false;
 let monitoring;
 let displayRequest = 0;
 let restartChoice;
@@ -19,6 +21,8 @@ const descriptions = {
   lightweight: "Uses the provider you choose. No agent gateway needed.",
 };
 async function api(path, body) {
+  // A disconnected workspace may browse its local history and start sign-in.
+  if (previewOnly && body && path !== "/api/plan/begin") throw Error("Connect your plan and choose a model first.");
   const res = await fetch(
     path,
     body
@@ -93,7 +97,7 @@ function listRestarts() {
 }
 $("keep-running").onclick = () => $("restart-dialog").close();
 $("confirm-restart").onclick = async () => {
-  if (!restartChoice) return;
+  if (!providerReady || !restartChoice) return;
   const choice = restartChoice;
   restartChoice = null;
   $("restart-dialog").close();
@@ -147,10 +151,23 @@ $("disconnect-plan").onclick=async event=>{
 $("plan-ok").onclick=()=>$("plan-welcome").close();
 async function load() {
   state = await api(["build","imagine"].includes(route) ? "/api/workspace?feature="+route : "/api/workspace");
-  listRestarts();
-  const setup = !state.runtime || ((state.plan||state.runtime==="lightweight")&&!state.direct.models.some(m=>m.id===state.modelId&&m.configured)) || location.pathname === "/settings";
+  providerReady = Boolean(state.runtime) && (!state.plan || state.plan.connected === true) &&
+    ((!state.plan && state.runtime!=="lightweight") || state.direct.models.some(m=>m.id===state.modelId && m.configured));
+  previewOnly = Boolean(state.plan && !state.plan.connected && ["","chat","build","imagine"].includes(route));
+  const setup = !providerReady || location.pathname === "/settings";
+  if (providerReady) listRestarts();
+  else {
+    $("restart-panel").hidden=true;
+    restartChoice=undefined;
+    $("restart-dialog").close();
+  }
+  $("model-panel").classList.toggle("sat-connect-banner",previewOnly);
+  $("workspace").classList.toggle("sat-preview-only",previewOnly);
+  $("run-button").disabled=!providerReady;
+  $("prompt").readOnly=previewOnly;
+  $("detail").inert=previewOnly;
   $("setup").hidden = !setup || route==="dashboard";
-  $("workspace").hidden = setup || route === "dashboard";
+  $("workspace").hidden = (setup && !previewOnly) || route === "dashboard";
   $("plan-badge").hidden=!state.plan?.connected;
   if (route === "dashboard") return;
   if(state.plan && setup) {
@@ -166,7 +183,16 @@ async function load() {
       "Using ChatGPT plan. Eligible requests, including scheduled runs, use your plan or credits.":
       "Sign in to use your ChatGPT plan or credits. Then choose a runtime and model.";
     if(outcome==="failed") $("status").textContent="Connection failed. Check plan access and sign in again with the original account.";
-    if(!connected)return;
+    if(!connected){
+      if(previewOnly){
+        $("setup-title").textContent="Connect your ChatGPT plan";
+        $("plan-notice").textContent="Sign in and choose a model to start. You can preview this page now.";
+        for(const id of ["active","agent-target","agent-notice","memory-panel","project-browser","action-permission","project-permission","demo-guidance"]) $(id).hidden=true;
+        $("allow-actions").checked=$("allow-project").checked=false;
+        showRuns();
+      }
+      return;
+    }
     if(outcome==="welcome") $("plan-welcome").showModal();
   }
   if (setup) {
@@ -213,43 +239,59 @@ async function load() {
   $("active").textContent = state.plan ? runtimeName(state.runtime)+" · "+state.modelId : state.runtime==="lightweight" ? state.modelId||state.direct.initial : runtimeName(state.runtime);
   showRuns();
 }
+function openSavedRun(id) {
+  history.pushState(null, "", location.pathname+"?run="+id);
+  show(id).catch(report);
+}
+async function reviewImagePrompt(prompt){
+  const field=$("prompt");
+  const before=field.value;
+  if(before && !await window.satConfirm("Replace the current draft with this prompt?"))return;
+  if (before!==field.value) return;
+  showHistory=false;
+  field.value=prompt;
+  showRuns();
+  field.focus();
+  field.scrollIntoView({block:"center"});
+}
 function showRuns() {
   $("chat-intro").hidden=!!$("agent-picker").value||route!=="chat"||state.runs.some(r=>r.feature==="chat")||!!$("prompt").value||!!location.search;
   $("build-intro").hidden=route!=="build"||state.runs.some(r=>r.feature==="build")||!!$("prompt").value||!!location.search;
+  if(previewOnly && !location.search && !$("prompt").value) {
+    $("chat-intro").hidden=!["","chat"].includes(route);
+    $("build-intro").hidden=route!=="build";
+  }
   $("runs").dataset.page=route;
   if (route === "imagine") {
     $("imagine-tabs").hidden = false;
     $("composer-tab").setAttribute("aria-pressed",String(!showHistory));
     $("history-tab").setAttribute("aria-pressed",String(showHistory));
     $("run-form").hidden = $("creation-title").hidden = showHistory;
-    $("recent-title").textContent = showHistory ? "Generations" : "Recent Generations";
-    $("recent-title").style.textAlign = "center";
+    $("recent-title").textContent = "Recent Generations";
+    $("project-browser").hidden=showHistory||previewOnly;
+    $("runs").classList.add("gallery");
+    window.satImages({runs:state.runs,history:showHistory,select:openSavedRun,suggest:reviewImagePrompt});
+    return;
   }
   $("runs").replaceChildren();
-  $("runs").classList.toggle("gallery",route==="imagine");
+
   for (const run of state.runs) {
-    if (route==="imagine" && !showHistory && $("runs").childElementCount >= 4) break;
+
     if (["build","imagine","factory"].includes(route) && route === $("feature").value && run.feature !== route) continue;
     const button = document.createElement("button");
-    button.textContent =
+    const summary = document.createElement("strong");
+    summary.textContent = run.prompt;
+    const meta = document.createElement("small");
+    meta.textContent =
       names[run.feature] +
       " · " +
       (run.feature === "imagine"
         ? "Image provider"
         : billingLabel(run.agentModel)||runtimeName(run.runtime)) +
       " · " +
-      run.status +
-      " · " +
-      run.prompt;
-    if(route==="imagine" && run.feature==="imagine" && run.status==="complete"){
-      const image=document.createElement("img");
-      image.loading="lazy";image.alt="";image.src="/api/runs/"+run.id+"/image";
-      button.prepend(image);
-    }
-    button.onclick = () => {
-      history.pushState(null, "", location.pathname+"?run="+run.id);
-      show(run.id).catch(report);
-    };
+      run.status;
+    button.append(summary,meta);
+    button.onclick = () => openSavedRun(run.id);
     $("runs").append(button);
   }
 }
@@ -305,8 +347,11 @@ async function show(id) {
   if (version !== displayRequest) return;
   const box = $("detail");
   box.replaceChildren();
+  const conversation = ["chat","delegation"].includes(run.feature);
+  box.classList.toggle("sat-conversation",conversation);
   const title = document.createElement("h2");
   title.textContent = run.prompt;
+  if(conversation && window.satMessageClass) title.className=window.satMessageClass(true);
   box.append(title);
   if(run.operation?.agentModel){
     const model=document.createElement("small");
@@ -352,12 +397,14 @@ async function show(id) {
     const reuse=document.createElement("button");
     reuse.textContent=run.originalBrief ? "Reuse original brief" : "Reuse prompt";
     reuse.onclick=async()=>{
+      if(route==="imagine" && run.feature==="imagine")return reviewImagePrompt(run.originalBrief || run.prompt);
       if($("prompt").value && !await window.satConfirm("Replace the current draft with this prompt?"))return;
       $("feature").value=run.feature;displayFeature();$("prompt").value=run.originalBrief || run.prompt;$("prompt").focus();
     };
     box.append(reuse);
   } else {
     const text = document.createElement("pre");
+    if(conversation && window.satMessageClass) text.className=window.satMessageClass(false);
     text.textContent = run.result || (run.error === "RUNTIME_HTTP_404" && run.runtime === "lightweight"
       ? "The provider could not find this model or endpoint for your account. Check access or choose a different model in Settings. Review any completed tools below before starting another run."
       : run.error?.startsWith("CHATGPT_") ? $("status").textContent : run.error);
@@ -465,8 +512,8 @@ function updateActionControl() {
   const custom=chat&&picker.value;
   const chosen=picker.selectedOptions[0]?.dataset.model;
   $("agent-hint").textContent=!custom?"":chosen?"This agent replies directly using Lightweight. Each message starts a new brief.":"The delegate and main agent both use your workspace selection.";
-  $("plan-badge").hidden=!state?.plan?.connected||Boolean(custom&&chosen&&!chosen.startsWith("chatgpt/"));
-  $("active").hidden=Boolean(custom);
+  $("plan-badge").hidden=$("feature").value==="imagine"||!state?.plan?.connected||Boolean(custom&&chosen&&!chosen.startsWith("chatgpt/"));
+  $("active").hidden=Boolean(custom)||$("feature").value==="imagine";
   const eligible = chat&&!custom;
   $("memory-panel").hidden=!eligible||state?.runtime!=="lightweight"||!state?.modelId;
   $("action-permission").hidden = !eligible;
@@ -496,10 +543,18 @@ if(route==="chat" && new URLSearchParams(location.search).get("demo")==="artifac
  $("prompt").value="/artifact Weekly team brief\nDraft a short weekly progress report with highlights, next steps and open questions.";
  history.replaceState(null,"","/chat");
 }
+// Desktop chat mirrors Cloud's Enter-to-send gesture. Mobile and IME keep their native behavior.
+$("prompt").addEventListener("keydown",event=>{
+  if(event.key!=="Enter" || event.shiftKey || event.isComposing || event.keyCode===229 ||
+     $("feature").value!=="chat" || !matchMedia("(min-width:768px)").matches)return;
+  event.preventDefault();
+  if(event.repeat || !$("prompt").value.trim() || $("submit").disabled || $("run-form").inert)return;
+  $("run-form").requestSubmit($("submit"));
+});
 let draftRequest;
 $("run-form").onsubmit = async (event) => {
   event.preventDefault();
-  if(targetPending)return;
+  if(!providerReady || targetPending)return;
   $("submit").disabled = true;
   const feature = $("feature").value,
     prompt = $("prompt").value.trim();
@@ -525,7 +580,7 @@ $("run-form").onsubmit = async (event) => {
       history.pushState(null,"","/chat?run="+run.id);
       await show(run.id);
     }catch(error){report(error)}
-    finally{$("agent-picker").disabled=$("submit").disabled=false}
+    finally{$("agent-picker").disabled=$("submit").disabled=!providerReady}
     return;
   }
   const allowProject=["chat","build"].includes(feature)&&$("allow-project").checked;
@@ -549,7 +604,7 @@ $("run-form").onsubmit = async (event) => {
   } catch (err) {
     report(err);
   } finally {
-    $("submit").disabled = false;
+    $("submit").disabled = !providerReady;
   }
 };
 load()

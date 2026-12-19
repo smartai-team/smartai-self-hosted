@@ -98,7 +98,7 @@ export function Dialog({
   );
 }
 
-function useRecords() {
+export function useRecords() {
   const [data, set] = useState<Data>(),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
@@ -120,7 +120,9 @@ function useRecords() {
       if (!c.signal.aborted)
         fail("Couldn't load your work. Reload to try again.");
     });
-    return () => c.abort();
+    const refresh = () => { load(c.signal).catch(()=>{if(!c.signal.aborted)fail("Refresh failed. Reload to see the latest saved work.")}) };
+    window.addEventListener("sat:task-saved",refresh);
+    return () => { c.abort(); window.removeEventListener("sat:task-saved",refresh); };
   }, []);
   async function mutate(item: RecordItem, deleting = false) {
     if (lock.current) return false;

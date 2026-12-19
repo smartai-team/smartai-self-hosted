@@ -1,9 +1,12 @@
 import { createRoot } from "react-dom/client";
 import { BuildNavIcon, ImagineNavIcon } from "../components/navigation";
 import {
-  BuildInfo, ImagineInfo, BuildIntro, SendIcon,
+  BuildInfo, ImagineInfo, BuildIntro,
   CHAT_COMPOSER_SHELL, IMAGINE_COMPOSER_SHELL, IMAGINE_INPUT, IMAGINE_TABS,
 } from "./CloudComposer";
+
+import { mountGallery } from "./imageGallery";
+import { messageClass, chatInputClass } from "./messagePresentation";
 
 const composer = document.getElementById("composer");
 const route = location.pathname;
@@ -19,7 +22,16 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
     document.getElementById("imagine-tabs")!.className = IMAGINE_TABS;
     document.getElementById("prompt")!.className = IMAGINE_INPUT;
   }
-  createRoot(document.getElementById("composer-icon")!).render(
-    build ? <BuildNavIcon /> : imagine ? <ImagineNavIcon /> : <SendIcon />
-  );
+  if (imagine || build) {
+    createRoot(document.getElementById("composer-icon")!).render(build ? <BuildNavIcon /> : <ImagineNavIcon />);
+  } else {
+    const prompt = document.getElementById("prompt") as HTMLTextAreaElement;
+    prompt.rows = 1;
+    prompt.className = chatInputClass;
+    composer.classList.add("atelier-theme");
+  }
+  Object.assign(window, {
+    satMessageClass: messageClass,
+    satImages: imagine ? mountGallery() : undefined,
+  });
 }

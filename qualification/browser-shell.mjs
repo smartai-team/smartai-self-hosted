@@ -30,11 +30,18 @@ try{
  await page.goto(origin+"/agents");
  await click("Create agent");
  await page.locator("#name").fill("Reviewer");
+ assert.equal(await page.inputValue("#slug"),"reviewer");
  await page.locator("#slug").fill("reviewer");
+ await click("Continue");
+ await click("Back");
+ assert.equal(await page.inputValue("#name"),"Reviewer");
+ await click("Continue");
  await page.locator("#body").fill("Review the brief");
  const model="extra/anthropic/claude-sonnet-5-5";
  await page.selectOption("#agent-model",model);
- await click("Save");
+ await page.locator("#entry-modal").getByRole("button",{name:"Create agent",exact:true}).click();
+ await page.getByText("Agent @reviewer is ready.").waitFor();
+ await click("Done");
  const agentView=page.locator("#agent-view");
  const reviewer=agentView.locator("article").filter({hasText:"Additional API key"});
  await reviewer.waitFor();
@@ -91,6 +98,20 @@ try{
  await page.selectOption("#agent-picker",{index:0});
  await page.goto(origin);
  await click("Collapse sidebar");await click("Expand sidebar");await click("Account menu for Owner");await page.getByRole("menuitemcheckbox",{name:"Switch theme"}).press("Space");await page.keyboard.press("Escape");
+ await page.goto(origin+"/context?tab=connectors");
+ await click("New Task");
+ await page.getByRole("dialog",{name:"Create task"}).getByText("The basics").waitFor();
+ assert.equal(await page.locator("#name").count(),1);
+ await page.keyboard.press("Escape");
+ await click("Set up Gmail");
+ await page.getByRole("dialog",{name:"Set up Gmail"}).getByText("SAT_CONNECTORS_FILE").waitFor();
+ await click("Done");
+ await click("Connected Only");
+ assert.equal(await page.locator("#sat-connector-card-gmail").count(),0);
+ await page.getByRole("link",{name:"Files",exact:true}).click();
+ await click("New file");
+ await page.getByRole("dialog").getByText("New file",{exact:true}).first().waitFor();
+ await page.keyboard.press("Escape");
  await page.goto(origin+"/tasks");
  await click("Create your first task");
  await page.locator("#name").fill("Write brief");
@@ -122,7 +143,7 @@ try{
  await page.getByRole("dialog").getByText("Edited brief").click();
  await page.waitForURL(origin+"/tasks?task=*");
  await page.locator("#editor").waitFor();
- assert.equal(await page.locator("#name").inputValue(),"Edited brief");
+ assert.equal(await page.getByRole("textbox",{name:"Task title"}).inputValue(),"Edited brief");
  assert.equal(await page.locator("html").getAttribute("data-theme"),"light");
  await page.goto(origin+"/settings");
  await click("Advanced");
@@ -194,7 +215,7 @@ try{
   await step("researcher");
   await click("Add step");await step("writer");
   await page.selectOption("#step-model",model);
-  await click("Move earlier");await click("Save");
+  await click("Move earlier");await click(factory?"Create factory":"Save");
   await floor();
   await page.locator("#entries article").waitFor();
   assert.match(await page.locator("#entries li").first().innerText(),/writer/);
@@ -206,8 +227,8 @@ try{
   await page.locator("#entries li:first-child").filter({hasText:"researcher"}).waitFor();
  }
  const links=await page.locator("nav a").evaluateAll(list=>list.map(a=>a.pathname));
- assert.deepEqual(links,["/dashboard","/agents","/factories","/chat","/tasks","/build","/imagine","/artifacts","/automations","/skills","/connectors","/computer"]);
- links.push("/settings","/operations","/workflows","/pulses","/tasks/list","/tasks/calendar","/tasks/projects","/automations?tab=workflows","/automations?tab=scheduled-jobs");
+ assert.deepEqual(links,["/dashboard","/agents","/factories","/chat","/tasks","/build","/imagine","/artifacts","/automations","/context","/skills"]);
+ links.push("/connectors","/computer","/context?tab=files","/settings","/operations","/workflows","/pulses","/tasks/list","/tasks/calendar","/tasks/projects","/automations?tab=workflows","/automations?tab=scheduled-jobs");
  for(const width of [1280,375]){
   await page.setViewportSize({width,height:860});
   for(const path of links){
@@ -230,8 +251,17 @@ try{
  await page.waitForURL(origin+"/settings");
  await click("Open menu");await page.locator("nav a[href='/tasks']").click();
  await click("Delete");await click("Confirm");await task.waitFor({state:"detached"});
+ await page.goto(origin+"/dashboard");
+ await page.getByRole("button",{name:"New Task"}).click();
+ await page.locator("#quick-task-name").fill("Created from the sidebar");
+ await click("Continue"); await click("Continue");
+ await page.getByRole("dialog").getByRole("button",{name:"Create task",exact:true}).click();
+ await page.getByText("Task created · View tasks").waitFor();
+ const refreshed=page.locator("details").filter({hasText:"Recent tasks"});
+ await refreshed.locator("summary").click();
+ await refreshed.getByText("Created from the sidebar").first().waitFor();
  assert.deepEqual(errors,[]);
- console.log("Passed 21 routes and tab states at both widths, themes, task lifecycle, connector redaction and mobile navigation.");
+ console.log("Passed "+links.length+" routes and tab states at both widths, themes, task lifecycle, connector redaction and mobile navigation.");
 }finally{
  await browser?.close();await new Promise(resolve=>server.close(resolve));
  await rm(dir,{recursive:true,force:true});

@@ -29,7 +29,7 @@ const hash = (value) => createHash("sha256").update(value).digest();
 const staticFiles = new Map([
   ...["dashboard","chat","build","imagine","factory"].map(path => ["/"+path,["workspace.html","text/html"]]),
   ...["tasks","tasks/list","tasks/calendar","tasks/projects","artifacts"].map(path => ["/"+path,["collections.html","text/html"]]),
-  ...["agents","factories","automations","workflows","pulses","skills","connectors"].map(path => ["/"+path,["operations.html","text/html"]]),
+  ...["agents","factories","automations","workflows","pulses","skills","connectors","context"].map(path => ["/"+path,["operations.html","text/html"]]),
   ["/ui.js", ["workspace.js","text/javascript",true]],
   ...["Inter","PlusJakartaSans","PlayfairDisplay"].map(f=>["/"+f+".ttf",[f+".ttf","font/ttf",true]]),
   ["/logo.png", ["logo.png","image/png",true]],
@@ -259,7 +259,7 @@ export function startWorkspace(env = process.env) {
         res.writeHead(303,{Location:destination,"Set-Cookie":"sat_plan=; Max-Age=0; HttpOnly; Path=/auth/callback; SameSite=Lax"});
         return res.end();
       }
-      if (req.method === "GET" && /^\/brand\/(?:connectors|automations\/(?:templates|workflow-templates))\/[a-z0-9_-]+\.(?:png|jpg|svg)$/.test(path)) {
+      if (req.method === "GET" && /^\/brand\/(?:connectors|imagine\/inspiration|automations\/(?:templates|workflow-templates))\/[a-z0-9_-]+\.(?:png|jpg|svg)$/.test(path)) {
         const type = {png:"image/png",jpg:"image/jpeg",svg:"image/svg+xml"}[path.split(".").pop()];
         try {
           const data = await readFile(new URL("../dist/web" + path, import.meta.url));
@@ -321,7 +321,7 @@ export function startWorkspace(env = process.env) {
           SELECT parent.id, json_extract(parent.operation,'$.id') AS operationId, json_extract(parent.operation,'$.name') AS name, json_extract(child.operation,'$.role') AS role
           FROM runs child JOIN runs parent ON parent.id=json_extract(child.operation,'$.parent')
           WHERE child.feature='agent' AND child.status='running' AND parent.status='running' AND parent.feature='delegation'
-          ORDER BY child.rowid DESC LIMIT 1`).all(), dailyTokens: workspace.db.prepare("SELECT day,tokens FROM daily_tokens WHERE day >= date('now','-6 days') ORDER BY day").all(), entries: rankedOperations(), schedules: workspace.db.prepare("SELECT * FROM timers ORDER BY next").all() });
+          ORDER BY child.rowid DESC LIMIT 1`).all(), dailyTokens: workspace.db.prepare("SELECT day,tokens FROM daily_tokens WHERE day >= date('now',?) ORDER BY day").all(new URL(req.url,"http://localhost").searchParams.get("dashboard")==="1" ? "-179 days" : "-6 days"), entries: rankedOperations(), schedules: workspace.db.prepare("SELECT * FROM timers ORDER BY next").all() });
       if (req.method === "GET" && path === "/api/computer/config") {
         const port = Number(env.SAT_VIEW_PORT);
         return reply(200, {

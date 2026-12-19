@@ -32,7 +32,7 @@ s=re.sub(r'^import .*modelPickerFormat";\n','',s,flags=re.M)
 s=s[:s.index('export function ModelRequestUnitBadge')]+s[s.index('export function Spinner'):s.index('/**\n * Model id picker:')]+s[s.index('export function UiToggleSwitch'):]
 write('components/ui.tsx',s.encode())
 s=(source/'src/router/App.tsx').read_text()
-icons=['Dashboard','Chat','Agents','Build','Factory','Imagine','Workflows','Artifacts','Skills']
+icons=['Dashboard','Chat','Agents','Build','Factory','Imagine','Workflows','Artifacts','Context','Skills']
 def icon(name):
  # The Factory icon moved to its own file. Import only its named SVG component.
  text=(source/'src/components/FactoryNavIcon.tsx').read_text() if name=='Factory' else s
@@ -41,6 +41,10 @@ def icon(name):
  return 'export '+match[1]
 a='\n'.join(map(icon,icons))
 a+='\nexport function sidebar(desktopSidebarExpanded:boolean,isDarkTheme:boolean,sidebarNavBounceKey:string) {\n'+s[s.index('  const desktopNavClassName ='):s.index('  const mobileNavClassName =')]+'  return desktopNavClassName;\n}\n'
+for chevron in ['ChevronLeftIcon','ChevronRightIcon']:
+ match=re.search(r'^(function '+chevron+r'\(\) \{.*?\n\})',s,re.S|re.M)
+ if not match:raise SystemExit('Missing sidebar chevron')
+ a+='\nexport '+match[1]
 write('components/navigation.tsx',a.encode())
 write('components/TasksIcon.tsx',(source/'src/components/TasksIcon.tsx').read_bytes())
 s=(source/'src/views/imagine/ImagineCreateTitle.tsx').read_text()
@@ -142,6 +146,14 @@ for key,row in zip(ids,spec):
  if len(files)!=1 or files[0].suffix not in ['.jpg','.svg','.png']:raise SystemExit('Pin local logo for '+key)
  pinned[key]={**row,'src':'/brand/connectors/'+files[0].name}
 write('lib/connectorBrandIcon.ts',('const marks: Record<string,{src:string,background:string,border:string,glyphColor?:string}> = '+json.dumps(pinned,indent=2)+'\nexport function connectorBrandMarkSpec(id:string){return Object.hasOwn(marks,id)?marks[id]:undefined}\n').encode())
+# The self-hosted adapter only exposes read endpoints. Do not import hosted action claims.
+panel=(source/'src/components/ConnectorsPanel.tsx').read_text()
+extra=(source/'lib/additionalConnectors.ts').read_text()
+labels=dict(re.findall(r'^    id: "([^"]+)",\n    title: [^\n]+\n    shortLabel: "([^"]+)"',panel+"\n"+extra,re.M))
+labels.update(re.findall(r'^  (?:apiKey|accessToken)\("([^"]+)", "[^"]+", "([^"]+)"',extra,re.M))
+display={key:labels[key] for key in ids if key in labels}
+if len(display)<100: raise ValueError('Check Cloud connector display labels')
+write('lib/connectorDisplay.ts',('export const connectorLabels: Record<string,string> = '+json.dumps(display,ensure_ascii=False,indent=2)+'\n').encode())
 for area in ['tasks','agents','artifacts','automations','factories','skills','chat']:
  subprocess.run([sys.executable,str(target/area/'import.py'),*sys.argv[1:]],check=True)
 # Finish all extractions before replacing any snapshot.

@@ -24,3 +24,56 @@
 [data-theme=dark] #navigation .sat-account [aria-current]{color:var(--atelier-text)}
 #settings-tabs [aria-pressed=false],#automation-header [aria-selected=false]{color:var(--atelier-text);background:var(--atelier-surface);border-color:var(--atelier-border)}
 @media(min-width:768px){[data-compact=true] #navigation .sat-account>button{justify-content:center;padding-inline:0}}
+
+/* Match the desktop shell gutters and sidebar groups in Cloud. */
+body>main{border-radius:0;background:transparent;margin:0;min-height:100dvh;padding:1rem}
+body>main>:not(dialog){max-width:none}
+@media(min-width:768px){
+ body>main{margin-left:calc(var(--side) + 1rem);padding:2.5rem 1.5rem 1.5rem 0}
+ #navigation aside{left:.5rem}
+ [data-compact=true] #navigation .sat-quick span{display:none}
+ [data-compact=true] #navigation .sat-quick button{padding-inline:0}
+ [data-compact=true] #navigation nav a{justify-content:center}
+}
+#navigation aside{padding:1.5rem .75rem 1rem .5rem}
+.sat-brand{flex:none;padding:0 0 1rem;min-height:0;gap:.75rem;margin-bottom:1rem}
+.sat-brand strong{font:700 1.25rem/1.2 var(--mc-font-title)}
+.sat-brand img{width:2.25rem;height:2.25rem}
+.sat-brand button{border:1px solid var(--atelier-border);border-radius:.5rem;width:2rem;height:2rem;display:grid;place-items:center;padding:0}
+#navigation nav{flex:0 1 auto;display:flex;flex-direction:column;gap:.25rem;padding:0;min-height:0}
+#navigation nav a,#navigation .sat-account>button{flex:none;min-height:2.875rem;padding-block:.75rem;gap:.75rem}
+#navigation nav[aria-label="Workspace tools"]{margin-top:auto;flex:none}
+#navigation .sat-quick{flex:none;margin:1rem 0 .5rem;padding-bottom:1rem;border-bottom:1px solid var(--atelier-border)}
+#navigation .sat-account{padding-top:.25rem;border:0}
+#navigation .sat-account>button b{width:18px;height:18px;font-size:11px}
+[data-theme=dark] #navigation :is(nav a,.sat-account>button)[aria-current]{color:var(--atelier-text);background:#fff1}
+.sat-loading-task{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:50;padding:1rem;border-radius:1rem;background:var(--atelier-surface);box-shadow:0 4px 24px #0003}
+.sat-loading-task button{margin-left:1rem}
+@media(max-height:840px){
+ #navigation aside{padding-block:.75rem}
+ .sat-brand{margin-bottom:.5rem;padding-bottom:.5rem}
+ #navigation nav a,#navigation .sat-account>button{min-height:2.375rem;padding-block:.5rem}
+ #navigation .sat-quick{margin-block:.5rem;padding-bottom:.5rem}
+}
+@media(max-height:635px){
+ #navigation aside{overflow-y:auto}
+ #navigation nav{flex-shrink:0}
+ #navigation .sat-account [role=menu]{max-height:65dvh;overflow:auto}
+}
+main:not(.collection) h1.text-4xl{font-size:2.25rem;line-height:1.1;font-weight:700;margin:0}
+main #setup-title.sat-runtime-heading{font-size:1.25rem;margin-block:1.5rem .5rem}
+#settings-tabs>[role=group],.sat-context-tabs{margin-bottom:1.5rem}
+#catalog .sat-catalog-search input{background:var(--atelier-surface);padding:.65rem 1rem;border:1px solid var(--atelier-border);font-size:.875rem}
+#catalog .sat-connector-grid{grid-template-columns:1fr}
+@media(min-width:960px){#catalog .sat-connector-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1280px){#catalog .sat-connector-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#catalog .sat-connector-grid>section{display:flex;flex-direction:column;gap:1rem}
+#catalog .sat-connector-grid>section>div:last-child{margin-top:auto}
+#catalog .sat-connector-grid p{font-size:.875rem;line-height:1.5;margin:0}
+#catalog .sat-dialog{width:min(94vw,32rem)}
+#catalog .sat-connector-grid .sat-configure{width:100%;padding-inline:.75rem}
+main:has(#catalog[data-tab]) :is(#overview-heading,#work-context),
+main:has(#catalog[data-tab=files]) :is(#entries,#timers,#saved-title,#schedules-title,#status){display:none}
+main .sat-context-tabs a[aria-current]{color:white}
+main .sat-context-tabs a:not([aria-current]),#catalog .sat-catalog-search button[aria-pressed=false],#catalog .sat-catalog-search button[aria-expanded=false]{color:var(--atelier-text);background:var(--atelier-surface);border-color:var(--atelier-border)}
+#catalog small[role=status]{margin:1rem 0}

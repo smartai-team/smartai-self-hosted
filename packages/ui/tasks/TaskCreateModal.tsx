@@ -122,7 +122,7 @@ export function TaskCreateModal(props: TaskModalProps) {
     >
       <div className="mx-auto flex min-h-full w-full items-start justify-center p-2 py-2 sm:items-center sm:p-4 sm:py-6">
         <div
-          id="editor" inert={creating || pendingCloseConfirm}
+          id={location.pathname.startsWith("/tasks")?"editor":"quick-task-editor"} inert={creating || pendingCloseConfirm}
           className="mc-task-create-modal flex w-full max-h-[calc(100dvh-1rem)] max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:max-h-[calc(100dvh-3rem)]"
           style={{
             transform: animated ? "translateY(0) scale(1)" : "translateY(10px) scale(0.97)",
@@ -171,7 +171,7 @@ export function TaskCreateModal(props: TaskModalProps) {
               <label className="block">
                 <span className={TASK_FORM_LABEL}>What is this task?</span>
                 <input
-                  id="name" maxLength={64} value={title}
+                  id={location.pathname.startsWith("/tasks")?"name":"quick-task-name"} maxLength={64} value={title}
                   onChange={(event) => setTitle(event.target.value)}
                   className={TASK_FORM_FIELD}
                   placeholder="Write a clear, short title…"
@@ -261,7 +261,7 @@ export function TaskCreateModal(props: TaskModalProps) {
               <label className="block">
                 <span className={TASK_FORM_LABEL}>Description</span>
                 <textarea
-                  id="body" maxLength={6000} value={description}
+                  id={location.pathname.startsWith("/tasks")?"body":"quick-task-body"} maxLength={6000} value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   className={`min-h-[96px] ${TASK_FORM_FIELD}`}
                   placeholder="Links, acceptance criteria, context…"

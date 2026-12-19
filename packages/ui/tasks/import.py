@@ -48,6 +48,7 @@ picker = patch(picker, 'checked ? [] : [factory.id]',
 picker = patch(picker, 'top: rect.bottom + 8', 'top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - 260))')
 picker = patch(picker, 'if (event.key === "Escape") setOpen(false);',
                'if (event.key === "Escape") { event.preventDefault(); setOpen(false); rootRef.current?.querySelector("button")?.focus(); }')
+picker = patch(picker,'            document.body,','            rootRef.current?.closest("dialog[open]") ?? document.body,')
 emit("TaskAssigneesSelect.tsx", picker)
 
 board = (source / "TaskBoard.tsx").read_text()
@@ -93,9 +94,9 @@ modal = patch(modal, fragment(modal, "  const as = [...a].sort(", "\n}"),
               "  return a.every((value, index) => value === b[index]);")
 modal = patch(modal, "Choose assignees and an optional factory.", "Choose assignees and optional factories.")
 modal = patch(modal, 'role="dialog"', 'role="dialog"\n      aria-label={editing ? "Edit task" : "Create task"}')
-modal = patch(modal, 'className="mc-task-create-modal flex', 'id="editor" inert={creating || pendingCloseConfirm}\n          className="mc-task-create-modal flex')
-modal = patch(modal, 'value={title}', 'id="name" maxLength={64} value={title}')
-modal = patch(modal, 'value={description}', 'id="body" maxLength={6000} value={description}')
+modal = patch(modal, 'className="mc-task-create-modal flex', 'id={location.pathname.startsWith("/tasks")?"editor":"quick-task-editor"} inert={creating || pendingCloseConfirm}\n          className="mc-task-create-modal flex')
+modal = patch(modal, 'value={title}', 'id={location.pathname.startsWith("/tasks")?"name":"quick-task-name"} maxLength={64} value={title}')
+modal = patch(modal, 'value={description}', 'id={location.pathname.startsWith("/tasks")?"body":"quick-task-body"} maxLength={6000} value={description}')
 modal = patch(modal, '>Create task</div>', '>{editing ? "Edit task" : "Create task"}</div>')
 modal = patch(modal, '                  Create now', '                  {editing ? "Save" : "Create now"}', 2)
 modal = patch(modal, '{creating ? "Creating…" : "Create task"}',
@@ -294,11 +295,26 @@ cal += """  return (
     <div className="space-y-4">
 """
 cal += fragment(cloud_calendar, '            <div className="flex max-w-full flex-col gap-2">', '                <div className="relative" data-calendar-create-menu=')
-cal += """                <button className="sat-chip" onClick={() => setAnchor(new Date())}>Today</button>
+cal += """                <button type="button" className={MC_CTA_PRIMARY_SELECTED+" rounded-full px-4 py-2 text-sm font-semibold"} onClick={()=>create(toDateKey(anchor))}>＋ Create task</button>
               </div>
 """
-cal += fragment(cloud_calendar, '              <div className="flex w-full flex-wrap items-center justify-center gap-2">', '              <div className="flex flex-wrap items-center gap-2">\n                <select')
-cal += '            </div>\n'
+cal += fragment(cloud_calendar, '              <div className="flex w-full flex-wrap items-center justify-center gap-2">', '            {(tasks.loading || pulseRuns.loading || meetings.loading) && (')
+cal=patch(cal, 'export function CalendarTab({ items, edit, create }: {', '''import {taskDirectory,taskAssignees} from "./localTask";
+export function CalendarTab({ items: allItems, entries, edit, create }: {
+  entries: RecordItem[];''')
+cal=patch(cal,'  const [anchor, setAnchor]', '''  const [filter,setFilter]=useState<"all"|"team"|"agent">("all");
+  const [filterTeamId,setFilterTeamId]=useState("");
+  const [filterAgentId,setFilterAgentId]=useState("");
+  const {teams,agents,agentNames}=taskDirectory(entries);
+  const members=teams.find(t=>t.id===filterTeamId)?.members;
+  const items=allItems.filter(t=>filter==="team" ? !members || taskAssignees(t).some(id=>members.includes(id))
+    : filter!=="agent" || !filterAgentId || taskAssignees(t).includes(filterAgentId));
+  const [anchor, setAnchor]''')
+cal = patch(cal, 'teams.items.map', 'teams.map')
+cal = patch(cal, 'agents.ids.map', 'agents.map')
+cal = patch(cal, '                        {id}\n', '                        {agentNames.get(id)}\n')
+for field,label in [('filter','Filter calendar'),('filterTeamId','Select team'),('filterAgentId','Select agent')]:
+    cal=patch(cal,'value={'+field+'}', 'aria-label="'+label+'" value={'+field+'}')
 cal += fragment(cloud_calendar, '            <section className="task-calendar', '              <span className="flex items-center gap-1.5">\n                <span className="inline-block h-2 w-2 rounded-full bg-emerald-500"')
 cal += """            </div>
             </section>
@@ -448,6 +464,92 @@ project_ui = patch(project_ui, '<form\n', '<form id="editor"\n', 2)
 project_ui = patch(project_ui, '<textarea\n', '<textarea id="body" aria-label="Description"\n', 2)
 project_ui = patch(project_ui, '</form>', '{error && <p role="alert">{error}</p>}\n              </form>', 2)
 emit("ProjectsPanel.tsx", project_ui)
+
+# Keep all six Cloud property controls. Save their changes through the same versioned
+# operation as title and description so changing two links is atomic locally.
+props=(source/"TaskDetailProperties.tsx").read_text()
+details="""import type { ReactNode } from "react";
+import { DISPLAY_COLUMNS } from "../lib/taskBoardDisplayColumns";
+import { taskCalendarDateKey } from "../lib/taskDueDate";
+import { AssigneesSelect } from "./TaskAssigneesSelect";
+import { STORY_POINTS_OPTIONS, type TaskFormSnapshot, type TaskPriority } from "./TaskCreateModal";
+import { TaskDatePicker } from "../components/TaskDatePicker";
+import { PillDropdownSelect, UiToggleSwitch } from "../components/ui";
+import { taskDirectory } from "./localTask";
+import type { RecordItem } from "../collections";
+"""
+details += (source / "TaskDetailIcons.tsx").read_text()
+details += fragment(props,"function FieldIcon", "export function TaskDetailProperties")
+details += """export function TaskDetailProperties({task,entries,disabled,update}:{
+  task:TaskFormSnapshot; entries:RecordItem[]; disabled:boolean;
+  update:(patch:Partial<TaskFormSnapshot>)=>void
+}) {
+  const {agents,agentNames,projects,teams,workspacePeople:people,factoryAssignments}=taskDirectory(entries);
+  const status=task.status;
+  const dueDate=task.dueAt;
+  const overdue=Boolean(dueDate && dueDate < taskCalendarDateKey(new Date()));
+"""
+details += props[props.index('  return <>\n    <h3 className="task-detail-section-label">'):]
+for a,b in [
+ ('projectId: projectId || null','projectId'),
+ ('allAgentIds={agents}', 'allAgentIds={agents} agentNames={agentNames}'),
+ ('pendingFactoryIds ?? factoryAssignments.selectedIds','task.factoryIds'),
+ ('onChange: ids => { void changeFactories(ids); }, disabled: pendingFactoryIds !== null', 'onChange: factoryIds => update({ factoryIds }), disabled'),
+ ('task.storyPoints ?? "Not set"', 'task.storyPoints || "Not set"'),
+ ('points ? Number(points) as StoryPoints : null', 'points'),
+ ('dueAt: taskDueAtFromDate(date)', 'dueAt: date'),
+ ('Agents pause at review until you approve.', 'Only you can mark this task done.'),
+]:
+    details=patch(details,a,b)
+emit("TaskDetailProperties.tsx",details)
+css=(source/"taskDetailOverlay.css").read_text()
+if any(s in css for s in ["@import", "url(", "http:","https:"]): raise SystemExit("Review task detail stylesheet dependencies")
+css=css.rstrip()+"\n"+(target/"local.css").read_text()
+if "--check" in sys.argv:
+    if (target/"styles.css").read_text()!=css: raise SystemExit("Task detail styles differ")
+else:
+    pending[target/"styles.css"]=css
+
+# Reuse Cloud quick filters, sorting and the assignee strip with local identities.
+toolbar="""import { AgentAvatar } from "../agents/AgentAvatar";
+import { PillDropdownSelect } from "../components/ui";
+import type { RecordItem } from "../collections";
+import { taskAssignees,taskDirectory } from "./localTask";
+export function BoardTools({ items, entries, agent, assign, activeFilterCount, openFilterModal, sortKey, order, reverse, flip }: {
+  items:RecordItem[]; entries: RecordItem[]; agent:string; assign:(value:string)=>void;
+  activeFilterCount:number; openFilterModal:()=>void; sortKey:string;
+  order:(value:string)=>void; reverse:boolean; flip:(v:boolean)=>void;
+}) {
+  const counts=new Map<string,number>();
+  const {agentNames}=taskDirectory(entries);
+  for (const t of items) for(const id of taskAssignees(t)) counts.set(id,(counts.get(id)||0)+1);
+  const ordered=Array.from(counts, ([agentId,count])=>({agentId,count}))
+    .sort((a,b)=>Number(b.agentId===agent)-Number(a.agentId===agent)||b.count-a.count);
+  const boardAgentBubbleData={visible:ordered.slice(0,6),overflow:ordered.length-6};
+  const sortDirection=(sortKey==="Recent")!==reverse?"desc":"asc";
+  const TASK_SORT_OPTIONS=["Recent","Priority","Title","Due date"].map(value=>({value,label:value}));
+  return <>
+"""
+toolbar += fragment(board, '            {boardAgentBubbleData.visible.length ?', '                    const active = filterAgentIds.some(')
+toolbar += """                    const active=agent===agentId;
+                    const label=agentId==='owner'?'Owner':agentNames.get(agentId)??agentId;
+                    const bubbleTitle=`${label} — ${count} task${count===1?'':'s'}`;
+                    const isAgent=agentId!=='owner';
+                    const row=entries.find(e=>e.id===agentId) as {agent?:string}|undefined;
+                    return (
+                      <button key={agentId} type="button" aria-pressed={active} aria-label={bubbleTitle}
+                        onClick={()=>assign(active?"":agentId)}
+"""
+toolbar += fragment(board, '                        className={\n                          "relative rounded-full transition-all duration-150 "', '            {loadingTasks ? <Spinner label="Loading tasks" />')
+toolbar += fragment(board, '            <button\n              type="button"\n              onClick={openFilterModal}', '                onChange={(value) => {\n                  const key = value as TaskSortKey;')
+toolbar += """                onChange={value=>{order(value);flip(false)}} />
+              <button type="button" onClick={()=>flip(!reverse)}
+"""
+toolbar += fragment(board,'                aria-label={`Sort direction:', '            <button\n              type="button"\n              disabled={busy}')
+toolbar += "  </>;\n}\n"
+toolbar=patch(toolbar,'agentId={agentId}','agentId={row?.agent||agentId}')
+toolbar=patch(toolbar,'{disp.initials}','O')
+emit("BoardTools.tsx",toolbar)
 
 for path, data in pending.items():
     path.write_text(data)

@@ -63,11 +63,20 @@ function calendarGrid(anchor: Date): { date: Date; isCurrentMonth: boolean }[] {
 
 type ViewMode = "day" | "week" | "month";
 
-export function CalendarTab({ items, edit, create }: {
+import {taskDirectory,taskAssignees} from "./localTask";
+export function CalendarTab({ items: allItems, entries, edit, create }: {
+  entries: RecordItem[];
   items: RecordItem[];
   edit: (item: RecordItem) => void;
   create: (date: string) => void;
 }) {
+  const [filter,setFilter]=useState<"all"|"team"|"agent">("all");
+  const [filterTeamId,setFilterTeamId]=useState("");
+  const [filterAgentId,setFilterAgentId]=useState("");
+  const {teams,agents,agentNames}=taskDirectory(entries);
+  const members=teams.find(t=>t.id===filterTeamId)?.members;
+  const items=allItems.filter(t=>filter==="team" ? !members || taskAssignees(t).some(id=>members.includes(id))
+    : filter!=="agent" || !filterAgentId || taskAssignees(t).includes(filterAgentId));
   const [anchor, setAnchor] = useState(() => new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const weekDaysList = useMemo(() => weekDays(anchor), [anchor]);
@@ -120,7 +129,7 @@ export function CalendarTab({ items, edit, create }: {
                     </button>
                   ))}
                 </div>
-                <button className="sat-chip" onClick={() => setAnchor(new Date())}>Today</button>
+                <button type="button" className={MC_CTA_PRIMARY_SELECTED+" rounded-full px-4 py-2 text-sm font-semibold"} onClick={()=>create(toDateKey(anchor))}>＋ Create task</button>
               </div>
               <div className="flex w-full flex-wrap items-center justify-center gap-2">
                 <button
@@ -150,7 +159,54 @@ export function CalendarTab({ items, edit, create }: {
                 </button>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filter calendar" value={filter}
+                  onChange={(e) => setFilter(e.target.value as "all" | "team" | "agent")}
+                  className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+                >
+                  <option value="all">All</option>
+                  <option value="team">By team</option>
+                  <option value="agent">By agent</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setAnchor(new Date())}
+                  className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 hover:text-slate-900"
+                >
+                  Today
+                </button>
+                {filter === "team" && (
+                  <select
+                    aria-label="Select team" value={filterTeamId}
+                    onChange={(e) => setFilterTeamId(e.target.value)}
+                    className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+                  >
+                    <option value="">Select team</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name || t.id}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {filter === "agent" && (
+                  <select
+                    aria-label="Select agent" value={filterAgentId}
+                    onChange={(e) => setFilterAgentId(e.target.value)}
+                    className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+                  >
+                    <option value="">Select agent</option>
+                    {agents.map((id) => (
+                      <option key={id} value={id}>
+                        {agentNames.get(id)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
+
             <section className="task-calendar overflow-hidden rounded-2xl bg-[color:var(--atelier-surface)] text-[color:var(--atelier-text)]">
             {/* Month view */}
             {viewMode === "month" && (

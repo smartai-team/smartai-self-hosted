@@ -1,0 +1,110 @@
+/* Cloud dialog surfaces around the local operation and schedule forms. */
+#entry-modal, #schedule-dialog, #agent-run {
+  border:1px solid var(--atelier-border);
+  border-radius:1.35rem 1rem 1.2rem 1.05rem;
+  width:min(94vw,32rem);
+  max-height:min(92dvh,60rem);
+  padding:0;
+  box-shadow:0 18px 48px rgb(15 23 42 / .22);
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+}
+:is(#entry-modal,#schedule-dialog,#agent-run)::backdrop { background:rgb(0 0 0 / .55) }
+#entry-modal .op-header,#schedule-dialog #schedule-heading,#agent-run #agent-run-title {
+  margin:0; padding:1rem 1.25rem; border-bottom:1px solid var(--atelier-border);
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+#entry-modal #editor-heading,#schedule-dialog #schedule-heading,#agent-run #agent-run-title {
+  margin:0; font-family:var(--mc-font-body); font-size:1rem; font-weight:600;
+}
+#entry-modal :is(#work-context,#template-note),#schedule-dialog p,#agent-run p {
+  margin:1rem 1.25rem; font-size:.875rem; color:var(--atelier-text-muted); line-height:1.55;
+}
+#entry-modal :is(#work-context,#template-note):empty,#schedule-dialog p:empty,#agent-run p:empty {display:none}
+#entry-modal #editor,#schedule-dialog #schedule-form {
+  margin:0; background:none; padding:0 1.25rem; min-width:0;
+}
+#entry-modal #editor label,#schedule-dialog #schedule-form label {
+  display:block; margin:1rem 0; padding:0; background:transparent; font-size:.875rem;
+  font-weight:600; line-height:1.5; cursor:auto;
+}
+#entry-modal #editor :is(textarea,input:not([type=checkbox]),select),
+#schedule-dialog #schedule-form :is(textarea,input,select) {
+  border:1px solid var(--atelier-border); border-radius:.75rem; width:100%;
+  color:var(--atelier-text); background:var(--atelier-field-bg); padding:.65rem .8rem;
+  margin:.4rem 0; display:block; font-weight:400; font-size:1rem;
+}
+#entry-modal #editor :is(textarea,input,select):focus-visible,#schedule-dialog :focus-visible {
+  outline:2px solid var(--atelier-primary); outline-offset:2px;
+}
+#entry-modal #editor small,#schedule-dialog small { font-size:.79rem; line-height:1.5; color:var(--atelier-text-muted); font-weight:400; }
+#entry-modal #editor-actions,#schedule-dialog footer {
+  display:flex; gap:.5rem; justify-content:flex-end; flex-wrap:wrap;
+  border-top:1px solid var(--atelier-border); margin:1.25rem -1.25rem 0; padding:.9rem 1.25rem;
+}
+#schedule-dialog footer {margin-inline:0}
+#entry-modal :is(#entry-close,#cancel,#entry-save,#agent-back),#schedule-dialog footer button,#agent-run #agent-run-close {
+  border-radius:999px; font-size:.875rem; font-weight:600; padding:.55rem 1rem; margin:0;
+  color:var(--atelier-text); background:var(--atelier-field-bg); cursor:pointer;
+}
+#entry-modal #entry-save,#schedule-dialog footer #schedule-review {color:white;background:var(--atelier-primary)}
+#entry-modal #editor-actions button:hover,#schedule-dialog footer button:hover,#entry-modal #entry-close:hover {filter:brightness(1.1)}
+#entry-modal #entry-error:not(:empty),#schedule-dialog #schedule-error,#agent-run #agent-run-error {color:var(--atelier-danger); margin:0 1.25rem 1rem;}
+#entry-modal[data-kind=factories],#entry-modal[data-kind=workflows] { width:min(96vw,55rem); border-radius:22px; }
+#entry-modal[data-kind=factories] #editor-heading {font-size:1.4rem;font-weight:700}
+#entry-modal #step-caption {font-size:1.1rem;font-weight:650;margin:1rem 0 .5rem}
+#entry-modal #steps .sf-flow-scroll {overflow:visible}
+#entry-modal #steps .step-tools {flex-wrap:wrap;gap:.45rem}
+#entry-modal #step-fields {border-top:1px solid var(--atelier-border);padding-top:1rem}
+#agent-run #agent-run-controls {padding:0 1.25rem}
+#agent-run #agent-run-close {margin:1rem 1.25rem}
+#entry-modal[data-kind=agents]:not([data-agent-step="0"]) {
+  color-scheme:dark; width:min(94vw,42rem); border-radius:1rem; background:#0b0c10; border-color:#ffffff1a;
+  color:#fff; padding:1.25rem; margin:2rem auto auto; max-height:calc(100dvh - 3rem);
+}
+#entry-modal[data-kind=agents]::backdrop {background:#000b}
+#entry-modal[data-agent-step]:not([data-agent-step="0"]) .op-header {padding:0 0 1rem;border:0}
+#entry-modal[data-agent-step]:not([data-agent-step="0"]) #editor {padding:0}
+#entry-modal[data-agent-step]:not([data-agent-step="0"]) #editor-actions {border:none;margin:1rem 0 0;padding:0}
+#entry-modal[data-agent-step]:not([data-agent-step="0"]) :is(#entry-close,#agent-back) {
+  background:#ffffff10;border:1px solid #ffffff1a;color:#ffffffe6;
+}
+#entry-modal[data-agent-step]:not([data-agent-step="0"]) #editor :is(input,select,textarea) {
+  background:#ffffff10;border-color:#ffffff1a;color:white;
+}
+#entry-modal[data-agent-step]:not([data-agent-step="0"]) #editor :is(small,label) {color:#ffffffb0}
+#entry-modal[data-agent-step="1"] #name-label,#entry-modal .agent-profile {
+  background:linear-gradient(#ffffff15,#ffffff06),radial-gradient(circle at 0 0,#6862fb25,transparent 42%),radial-gradient(circle at 100% 100%,#a278ff15,transparent 35%);
+  border:1px solid #ffffff1a; border-radius:1.5rem 1rem 1.35rem 1.1rem;
+  margin-top:1rem; padding:1rem; text-align:center;
+}
+#entry-modal .agent-profile {display:grid;gap:.25rem;justify-items:center}
+#entry-modal[data-agent-step="1"] #editor #name-label {padding:4rem 1.25rem 7rem; min-height:20rem; margin-bottom:0}
+#entry-modal[data-agent-step="1"] #name-caption {display:block;font-size:1.5rem;color:white;letter-spacing:-.025em}
+#entry-modal[data-agent-step="1"] #name-caption::before {content:"Step 1 of 3";display:block;font-size:.75rem;letter-spacing:.22em;text-transform:uppercase;opacity:.55;margin-bottom:.8rem}
+#entry-modal[data-agent-step="1"] #editor #name {padding:1rem;font-size:1.25rem;text-align:center;font-weight:600;border-radius:1rem;margin-top:1rem}
+#entry-modal[data-agent-step="1"] #editor #slug-label {margin:-6rem auto 4.25rem;display:flex;justify-content:center;align-items:center;font-family:monospace;width:fit-content;max-width:90%;font-size:1.1rem}
+#entry-modal[data-agent-step="1"] #slug-title {position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+#entry-modal[data-agent-step="1"] #editor #slug-label::before {content:"@";opacity:.65}
+#entry-modal[data-agent-step="1"] #editor #slug {field-sizing:content;max-width:90%;background:none;border:none;width:auto;min-width:5rem;padding:.25rem;}
+#entry-modal[data-agent-step] #editor #body {min-height:9rem}
+#entry-modal[data-agent-step] #editor select option {background:#16181d;color:white}
+@media(max-width:520px){
+  #entry-modal[data-kind=agents]:not([data-agent-step="0"]) {padding:1rem;margin:1rem auto auto}
+  #entry-modal[data-agent-step="1"] #name-caption {font-size:1.2rem}
+  #entry-modal[data-agent-step="1"] #editor #name {font-size:1rem}
+}
+#entry-modal:is([data-kind=factories],[data-kind=workflows]) {
+  scroll-padding-bottom:5.5rem;
+}
+#entry-modal:is([data-kind=factories],[data-kind=workflows]) #editor-actions {
+  position:sticky;bottom:0;z-index:3;background:var(--atelier-surface);
+}
+#entry-modal #editor-actions button:disabled{cursor:wait;opacity:.6}
+#entry-modal[data-agent-step="2"] #editor label {color:#ffffffb0}
+#entry-modal[data-agent-step="2"] #editor #agent-choice small {color:#ffffffa6}
+#entry-modal[data-agent-step="1"] #editor #slug {color-scheme:dark;}
+#entry-modal #editor #name::placeholder, #entry-modal #editor #body::placeholder {color:currentColor; opacity:.5}
+#entry-modal #editor #slug:invalid:focus {outline-color:var(--atelier-danger)}
+#editor-actions {display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
+main>#editor #entry-save {color:white; background:var(--atelier-primary);}

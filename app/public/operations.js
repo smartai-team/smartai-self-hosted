@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const route = location.pathname.slice(1);
+const route = location.pathname === "/context" ? "connectors" : location.pathname.slice(1);
 const automation = ["automations","workflows","pulses"].includes(route);
 const tab = new URLSearchParams(location.search).get("tab");
 const category = route==="automations" ? tab==="workflows"?"workflows":tab==="scheduled-jobs"?"automations":"pulses" : route;
@@ -28,7 +28,7 @@ if(preset){
     $("slug").required=true;
     $("body").required=true;
     $("body").maxLength=2500;
-    $("slug").placeholder="researcher";
+    $("slug").placeholder="agent-id";
     $("body").placeholder="What should this agent do when another agent hands off a brief?";
   }
 }
@@ -38,12 +38,43 @@ const floor=new URLSearchParams(location.search).get("floor");
 const isFactory=category==="factories";
 let lastData;
 modal.addEventListener("close",()=>{if(editing)reset()});
+modal.dataset.kind=category;
+$("entry-close").onclick=()=>{if(!$("editor").inert)$("cancel").click()};
+function agentStep(step){
+  const creating = !!step;
+  modal.dataset.agentStep = String(step);
+  $("name-caption").textContent=creating?"What should we call this agent?":"Name";
+  $("name").placeholder=creating?"Growth Strategist":"";
+  $("name-label").hidden=$("slug-label").hidden=step>1;
+  $("name").disabled=$("slug").disabled=step>1;
+  $("slug").pattern="[a-z0-9][a-z0-9_\\-]*";
+  $("slug").title="Use lowercase letters, digits, underscores and hyphens.";
+  $("slug-title").textContent="Agent handle";
+  $("agent-progress").hidden=!creating;
+  $("work-context").hidden=creating;
+  $("body-label").hidden=$("agent-choice").hidden=step===1||step===3;
+  $("body-title").textContent=creating?"Role & instructions":"Instructions";
+  $("body").placeholder="Describe this agent’s responsibilities, decision style and preferred tools.";
+  $("agent-choice").after($("body-label"));
+  $("body").disabled=$("agent-model").disabled=step===1||step===3;
+  $("agent-back").hidden=step!==2;
+  $("cancel").hidden=creating;
+  $("entry-save").textContent=["Save","Continue","Create agent","Done"][step];
+  if(creating)modal.dispatchEvent(new Event("sat:agent-step"));
+  if(modal.open){
+    modal.scrollTop=0;
+    $(step===3?"entry-save":step===2?"agent-model":"name").focus();
+  }
+}
+$("agent-back").onclick=()=>agentStep(1);
 function showEditor(){
  if(!preset)return;
- $("editor-heading").textContent=(editing?"Edit ":"New ")+labels[category];
+ $("editor-heading").textContent=editing?"Edit "+labels[category]:isAgents?"Create Agent":isFactory?"Create a factory":"Create "+labels[category];
  $("entry-error").textContent="";
  $("cancel").hidden=false;
  $("cancel").textContent="Cancel";
+ if(isAgents)agentStep(editing?0:1);
+ else $("entry-save").textContent=isFactory&&!editing?"Create factory":"Save";
  modal.showModal();
  $("name").focus();
 }
@@ -57,6 +88,22 @@ if(!preset){
  $("new-entry").hidden=isFactory||automation;
  $("new-entry").textContent=category==="agents"?"Create agent":"＋ New "+labels[category];
  $("new-entry").onclick=begin;
+ if(isFactory||category==="workflows"){
+   $("step-caption").hidden=false;
+   $("name").placeholder=isFactory?"Factory name":"Workflow name";
+   if(isFactory){
+     $("name-caption").textContent="Factory name";
+     $("work-context").textContent="L1 · Human review. Steps pass their output to the next role.";
+   }
+   $("objective").rows=3;
+ }
+ if(category==="pulses"){
+   $("name").placeholder="Morning check-in";
+   $("body").required=true;
+   $("body").maxLength=2500;
+   $("body").rows=6;
+   $("work-context").textContent="Save this pulse, then set a schedule when you’re ready.";
+ }
  if(isFactory){
    window.addEventListener("sat:new-factory",begin);
    window.addEventListener("sat:request-factories",()=>{
@@ -195,6 +242,14 @@ function value() {
 $("editor").onsubmit = async (event) => {
   event.preventDefault();
   if($("editor").inert)return;
+  const step = Number(modal.dataset.agentStep);
+  if(isAgents && step===1){
+    if(!$("name").value.trim()){ $("name").focus(); return; }
+    agentStep(2);
+    return;
+  }
+  if(isAgents && step===3){modal.close();return;}
+
   $("editor").inert=true;
   modal.oncancel=e=>e.preventDefault();
   try {
@@ -203,12 +258,15 @@ $("editor").onsubmit = async (event) => {
       revision: editing?.revision ?? 0,
       value: value(),
     });
-    reset();
-    modal.close();
+    if(isAgents && step===2)agentStep(3);
+    else { reset(); modal.close(); }
     await load();
   } catch (e) {
     report(e);
-  }finally{$("editor").inert=false;modal.oncancel=null}
+  }finally{
+    $("editor").inert=false;modal.oncancel=null;
+    if(modal.open&&modal.dataset.agentStep==="3")$("entry-save").focus();
+  }
 };
 function button(text, fn) {
   const el = document.createElement("button");
@@ -278,7 +336,7 @@ function openSchedule(draft) {
     ...scheduleChoices.map(row => new Option(row.name + " · " + row.kind + " · " + row.id.slice(0, 8), row.id)));
   picker.value = "";
   $("schedule-empty").hidden = scheduleChoices.length > 0;
-  form.hidden = !scheduleChoices.length;
+  form.hidden = $("schedule-review").hidden = !scheduleChoices.length;
   $("schedule-models").textContent = "";
   $("schedule-error").textContent = "";
   $("schedule-heading").textContent = draft.name || "Create scheduled job";
@@ -334,7 +392,7 @@ $("schedule-form").onsubmit = async (event) => {
     return;
   }
   form.inert = true;
-  $("schedule-cancel").disabled = true;
+  $("schedule-cancel").disabled = $("schedule-review").disabled = true;
   scheduleDialog.oncancel = e => e.preventDefault();
   $("schedule-error").textContent = "";
   try {
@@ -354,7 +412,7 @@ $("schedule-form").onsubmit = async (event) => {
     report(error);
   } finally {
     form.inert = false;
-    $("schedule-cancel").disabled = false;
+    $("schedule-cancel").disabled = $("schedule-review").disabled = false;
     scheduleDialog.oncancel = null;
   }
 };

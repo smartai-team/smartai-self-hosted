@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   fresh,
   params,
@@ -13,6 +13,8 @@ import {
 import { ProjectCard, ProjectEditor } from "./tasks/ProjectsPanel";
 import { CalendarTab } from "./tasks/CalendarTab";
 import { TaskList } from "./tasks/TaskList";
+import { BoardTools } from "./tasks/BoardTools";
+import { TaskDetail } from "./tasks/TaskDetail";
 import { TaskCreateModal } from "./tasks/TaskCreateModal";
 import { columns, taskAssignees, taskFactories, taskDirectory } from "./tasks/localTask";
 import {
@@ -45,6 +47,7 @@ export function TaskViews(actions: Actions) {
     projects.find((p) => p.id === params.get("project"))?.id || null;
   const tasks = entries.filter((t) => t.kind === "task");
   const find = (id?: string | null) => entries.find((t) => t.id === id);
+  const [details, setDetails] = useState(!!params.get("task"));
   const [draft, edit] = useState<RecordItem | undefined>(() => {
     const existing = tasks.find((t) => t.id === params.get("task"));
     if (existing) return existing;
@@ -68,12 +71,26 @@ export function TaskViews(actions: Actions) {
   const [query, search] = useState(""),
     [sort, order] = useState("Recent"),
     [reverse, flip] = useState(false);
-  const items = tasks.filter(
+  const [team,selectTeam]=useState("");
+  const [showOld,setShowOld]=useState(false);
+  const {teams}=taskDirectory(entries);
+  const members=teams.find(t=>t.id===team)?.members;
+  const filters=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    if (!filter || !filters.current) return;
+    const modal=filters.current;
+    modal.showModal();
+    return ()=>modal.close();
+  },[filter]);
+  const today=new Date().setHours(0,0,0,0);
+  const scope = tasks.filter(
     (t) =>
-      (!agent || taskAssignees(t).includes(agent)) &&
+      (tab!=="board" || showOld || t.status!=="done" || !t.completedAt || !(Date.parse(t.completedAt)<today)) &&
+      (!members || taskAssignees(t).some(id=>members.includes(id))) &&
       (!project || t.projectId === project) &&
       (t.name + " " + t.body).toLowerCase().includes(query.toLowerCase()),
   );
+  const items = scope.filter(t=>!agent || taskAssignees(t).includes(agent));
   if (sort !== "Recent")
     items.sort((a, b) =>
       sort === "Title"
@@ -84,7 +101,14 @@ export function TaskViews(actions: Actions) {
     );
   if (reverse) items.reverse();
   const assignedCount = new Set(items.flatMap(taskAssignees)).size;
-  const Editor = draft?.kind === "project" ? ProjectEditor : TaskCreateModal;
+  const Editor = draft?.kind === "project" ? ProjectEditor : details && draft?.revision ? TaskDetail : TaskCreateModal;
+  function showDetails(t: RecordItem) {
+    setDetails(true);
+    edit(t);
+    const url = new URL(location.href);
+    url.searchParams.set("task", t.id);
+    history.replaceState(null, "", url);
+  }
   const { agentNames } = taskDirectory(entries);
   const resolveName = (id: string) => id === "owner" ? "Owner" : agentNames.get(id) ?? id;
   const owners = (t: RecordItem) => taskAssignees(t).map(resolveName);
@@ -126,7 +150,7 @@ export function TaskViews(actions: Actions) {
           assignees={owners(t)}
           factories={factories(t)}
           projectName={find(t.projectId)?.name}
-          openTaskDetail={() => edit(t)}
+          openTaskDetail={() => showDetails(t)}
         />
         {renderActions(t)}
       </article>
@@ -168,42 +192,17 @@ export function TaskViews(actions: Actions) {
         </>
       ) : (
         <>
-          {(tasks.length > 0 || tab === "board") && (
+          {(tab === "list" && tasks.length > 0 || tab === "board") && (
           <header className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm font-medium text-slate-500">
               Managing {items.length} task{items.length === 1 ? "" : "s"} across{" "}
               {assignedCount} assignee{assignedCount === 1 ? "" : "s"}
             </p>
             {(tasks.length > 0 || tab !== "board") && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  className="sat-chip"
-                  aria-pressed={filter || !!(project || query || agent)}
-                  onClick={() => filtering(!filter)}
-                >
-                  Filter
-                </button>
-                {tab !== "calendar" && (
-                  <>
-                    <PillDropdownSelect
-                      placement="auto"
-                      keyboardNavigation
-                      aria-label="Sort tasks by"
-                      value={sort}
-                      onChange={order}
-                      options={["Recent", "Priority", "Title", "Due date"].map(
-                        (v) => ({ value: v, label: "Sort by " + v }),
-                      )}
-                    />
-                    <button
-                      className="sat-chip"
-                      aria-label="Reverse sort"
-                      onClick={() => flip(!reverse)}
-                    >
-                      {reverse ? "↑" : "↓"}
-                    </button>
-                  </>
-                )}
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <BoardTools items={scope} entries={entries} agent={agent} assign={assign}
+                  activeFilterCount={[agent,project,query,team,showOld].filter(Boolean).length}
+                  openFilterModal={()=>filtering(true)} sortKey={sort} order={order} reverse={reverse} flip={flip} />
                 <button
                   className={primary}
                   onClick={() => edit(newTask("open", null, project || null))}
@@ -215,7 +214,18 @@ export function TaskViews(actions: Actions) {
           </header>
           )}
           {filter && (
-            <div className="sat-tools">
+            <dialog ref={filters} aria-label="Board filters" className="sat-dialog" onCancel={()=>filtering(false)}>
+              <header className="flex items-center justify-between">
+                <h3 className="text-base font-bold tracking-tight">Board filters</h3>
+                <button type="button" className="sat-chip" onClick={()=>filtering(false)}>Close</button>
+              </header>
+              <div className="grid grid-cols-1 gap-4 py-4">
+              <label>Team
+                <select className="sat-field" value={team} onChange={e=>selectTeam(e.target.value)}>
+                  <option value="">All teams</option>
+                  {teams.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
               <input
                 className="sat-field"
                 type="search"
@@ -254,23 +264,32 @@ export function TaskViews(actions: Actions) {
                     </option>
                   ))}
               </select>
+              {tab==="board" && <label className="flex items-center">
+                <input type="checkbox" checked={!showOld} onChange={e=>setShowOld(!e.target.checked)}/> Hide done before today
+              </label>}
+              </div>
+              <footer className="flex flex-wrap justify-end gap-2">
               <button
                 className="sat-chip"
                 onClick={() => {
+                  selectTeam("");
+                  setShowOld(false);
                   assign("");
                   search("");
                   choose("");
                 }}
               >
-                Clear
+                Reset
               </button>
-            </div>
+              <button className={primary} onClick={()=>filtering(false)}>Apply filters</button>
+              </footer>
+            </dialog>
           )}
           {tab === "calendar" ? (
             tasks.length ? (
-              <CalendarTab
+              <CalendarTab entries={entries}
                 items={items}
-                edit={edit}
+                edit={showDetails}
                 create={(date) => edit(newTask("open", taskDueAtFromDate(date), project || null))}
               />
             ) : (
@@ -293,7 +312,7 @@ export function TaskViews(actions: Actions) {
                   items={items}
                   projects={projects}
                   resolveName={resolveName}
-                  edit={edit}
+                  edit={showDetails}
                   create={(status) => edit(newTask(status, null, project || null))}
                   renderActions={renderActions}
                   move={move}
@@ -345,8 +364,11 @@ export function TaskViews(actions: Actions) {
           {...actions}
           item={draft}
           onClose={() => {
+            setDetails(false);
             edit(undefined);
-            history.replaceState(null, "", location.pathname);
+            const url = new URL(location.href);
+            for (const key of ["task","create","new","taskStatus","factory"]) url.searchParams.delete(key);
+            history.replaceState(null, "", url);
           }}
         />
       )}
