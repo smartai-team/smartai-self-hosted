@@ -89,7 +89,7 @@ function chooseModel(id=""){
   if(id&&![...picker.options].some(o=>o.value===id))picker.add(new Option(id+" · unavailable",id));
   picker.value=id;
 }
-let editing;
+let editing,originalDue;
 let newEntryID = crypto.randomUUID();
 async function api(action, payload) {
   const res = await fetch(
@@ -188,7 +188,7 @@ function value() {
   if (kind === "pulse") return { kind, name, instructions: body };
   if (kind === "artifact")
     return { kind, name, body, published: $("published").checked };
-  return { kind, name, body, status: $("task-state").value, dueAt: $("due").value ? new Date($("due").value).toISOString() : null };
+  return { kind, name, body, status: $("task-state").value, dueAt: editing?.dueAt && $("due").value===originalDue ? editing.dueAt : $("due").value ? new Date($("due").value).toISOString() : null };
 }
 $("editor").onsubmit = async (event) => {
   event.preventDefault();
@@ -244,6 +244,7 @@ function edit(row) {
     const date = new Date(row.dueAt);
     $("due").value = new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
   } else $("due").value = "";
+  originalDue=$("due").value;
   $("task-state").value = row.status ?? "open";
   $("published").checked = row.published === true;
   $("cancel").hidden = false;

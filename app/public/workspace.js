@@ -392,10 +392,27 @@ $("runtime-form").onsubmit = async (event) => {
     $("save").disabled = false;
   }
 };
+const route = location.pathname.slice(1);
 let agentRequest;
+let targetPending=route==="chat"&&new URLSearchParams(location.search).has("agent");
+function targetNotice(message){
+ $("agent-notice").textContent=message+" ";const link=document.createElement("a");link.href="/agents";link.textContent="Agents";$("agent-notice").append(link);
+ $("agent-notice").hidden=false;
+ $("run-form").inert=true;
+}
+if(targetPending)targetNotice("Loading the selected agent…");
+
 async function loadAgents(){
   if(route!=="chat")return;
-  const data=await api("/api/operations");
+  let data;
+  try{
+    data=await api("/api/operations");
+    if(!Array.isArray(data.entries)||!Array.isArray(data.agentModels))throw Error("AGENT_LIST_UNAVAILABLE");
+  }
+  catch(error){
+    if(targetPending)targetNotice("Could not load the selected agent. Reload or choose another agent.");
+    throw error;
+  }
   const picker=$("agent-picker");
   for(const row of data.entries.filter(r=>r.kind==="delegation")){
     const model=data.agentModels.find(m=>m.id===row.agentModel);
@@ -406,7 +423,17 @@ async function loadAgents(){
     picker.add(option);
   }
   const target=new URLSearchParams(location.search).get("agent");
-  if(target&&[...picker.options].some(o=>o.value===target&&!o.disabled))picker.value=target;
+  if(targetPending){
+    if(!target||![...picker.options].some(o=>o.value===target&&!o.disabled)){
+      targetNotice("This agent is unavailable. Choose another agent.");
+      return;
+    }
+    picker.value=target;
+    targetPending=false;
+    $("agent-notice").hidden=true;
+    $("run-form").inert=false;
+    history.replaceState(null,"","/chat");
+  }
   picker.onchange=updateActionControl;
   updateActionControl();
 }
@@ -428,7 +455,6 @@ function updateActionControl() {
   if (!eligible) $("allow-actions").checked = false;
 }
 
-const route = location.pathname.slice(1);
 $("composer-tab").onclick = () => { showHistory = false; showRuns(); };
 $("history-tab").onclick = () => { showHistory = true; showRuns(); };
 const selected = ["chat","build","imagine","factory"].includes(route) ? route : "chat";
@@ -446,18 +472,26 @@ $("feature").onchange=()=>{ $("allow-project").checked=false; displayFeature(); 
 displayFeature();
 // A fixed starter prompt only. Never send it or grant write permission on navigation.
 if(route==="chat" && new URLSearchParams(location.search).get("demo")==="artifact"){
+ $("demo-guidance").hidden=false;
  $("prompt").value="/artifact Weekly team brief\nDraft a short weekly progress report with highlights, next steps and open questions.";
  history.replaceState(null,"","/chat");
 }
 let draftRequest;
 $("run-form").onsubmit = async (event) => {
   event.preventDefault();
+  if(targetPending)return;
   $("submit").disabled = true;
   const feature = $("feature").value,
     prompt = $("prompt").value.trim();
   const allowActions =
     !$("action-permission").hidden && $("allow-actions").checked;
   const agent=$("agent-picker").selectedOptions[0];
+  if(feature==="chat"&&!agent?.value&&/^\/(artifact|run)\s/.test(prompt)&&!allowActions){
+    $("allow-actions").focus();
+    $("status").textContent="Check Allow edits to run this command, or change the message to a regular chat.";
+    $("submit").disabled=false;
+    return;
+  }
   if(feature==="chat"&&agent?.value){
     const revision=Number(agent.dataset.revision);
     if(!agentRequest||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
@@ -487,6 +521,7 @@ $("run-form").onsubmit = async (event) => {
     draftRequest = null;
     $("allow-project").checked=false;
     $("allow-actions").checked = false;
+    $("demo-guidance").hidden=true;
     $("prompt").value = "";
     await load();
     history.pushState(null,"",location.pathname+"?run="+run.id);

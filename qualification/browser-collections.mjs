@@ -86,12 +86,46 @@ try {
     .getByRole("button", { name: "Today", exact: true })
     .click();
   await page.getByLabel("Needs your OK before done").check();
+  let releaseSave;
+  const gate = new Promise((r) => (releaseSave = r));
+  await page.route(
+    "**/api/operations/save",
+    async (request) => {
+      await gate;
+      await request.continue();
+    },
+    { times: 1 },
+  );
   await button("Create task").click();
+  assert.equal(await page.locator("#editor").evaluate((f) => f.inert), true);
+  releaseSave();
+
   await page.getByText("0 of 1 tasks done").waitFor();
   await page.reload();
   await page.getByText("0 of 1 tasks done").click();
   await page.getByText("Check calendar").waitFor();
-  await go("/tasks/calendar");
+  const project = new URL(page.url()).searchParams.get("project");
+  assert(project);
+  await go("/tasks?new=1&project=" + project);
+  await page.locator("#name").waitFor();
+  assert.equal(
+    await page.locator("dialog select").nth(1).inputValue(),
+    project,
+  );
+  await button("Cancel").click();
+  await go("/tasks/calendar?project=" + project);
+  await page
+    .locator(".sat-month section")
+    .first()
+    .locator("button")
+    .first()
+    .click();
+  assert.equal(
+    await page.locator("dialog select").nth(1).inputValue(),
+    project,
+  );
+  await button("Cancel").click();
+
   await button("Check calendar").click();
   await button("Continue").click();
   assert.equal(await page.getByLabel("Story points").inputValue(), "5");
@@ -106,15 +140,21 @@ try {
   await page.locator("#prompt").waitFor();
   assert.match(await page.inputValue("#prompt"), /^\/artifact /);
   assert(!(await page.isChecked("#allow-actions")));
+  await page.click("#submit");
+  await page.getByText(/Check Allow edits to run this command/).waitFor();
+  assert.match(await page.inputValue("#prompt"), /^\/artifact /);
+  assert(!(await page.isChecked("#allow-actions")));
+
   await go("/artifacts");
   await button("＋ New artifact").click();
   await page.getByLabel("Name", { exact: true }).fill("Sprint report");
-  await page.getByLabel("Text", { exact: true }).fill("<b>Private</b>");
+  const large = "<b>Private</b>" + "山".repeat(12000);
+  await page.getByLabel("Text", { exact: true }).fill(large);
   await button("Save").click();
   await button("Favorite Sprint report").click();
   await button("Favorites (1)").click();
   await page.getByText("Sprint report").click();
-  assert.equal(await page.locator("dialog p").innerText(), "<b>Private</b>");
+  assert.equal(await page.locator("dialog p").innerText(), large);
   await button("Close").click();
   await button("Archive").click();
   await page.getByText("No favorite artifacts yet").waitFor();
@@ -148,6 +188,73 @@ try {
   await go("/artifacts");
   await page.getByText("Sprint report").waitFor();
   await shot("artifacts-saved");
+  await go("/imagine");
+  await page.setViewportSize({ width: 375, height: 810 });
+  await page.locator("#runs.gallery").waitFor({ state: "attached" });
+  assert.equal(
+    await page
+      .locator("#runs")
+      .evaluate(
+        (node) => getComputedStyle(node).gridTemplateColumns.split(" ").length,
+      ),
+    2,
+  );
+  const target = randomUUID();
+  for (const state of ["removed", "disabled", "failed", "available"]) {
+    let release;
+    const waiting = new Promise((r) => (release = r));
+    await page.route(
+      "**/api/operations",
+      async (r) => {
+        await waiting;
+        const entries =
+          state === "removed"
+            ? []
+            : [
+                {
+                  kind: "delegation",
+                  name: "Editor",
+                  id: target,
+                  revision: 1,
+                  agentModel: state === "disabled" ? "missing" : undefined,
+                },
+              ];
+        if (state === "failed") return r.fulfill({ json: {} });
+        await r.fulfill({ json: { entries, agentModels: [] } });
+      },
+      { times: 1 },
+    );
+    await go("/chat?agent=" + target);
+    await page.locator("#agent-notice").waitFor();
+    assert.equal(
+      await page.locator("#run-form").evaluate((f) => f.inert),
+      true,
+    );
+    await page.locator("#run-form").evaluate((f) => {
+      f.querySelector("#prompt").value = "Test";
+      f.requestSubmit();
+    });
+    release();
+    if (state === "available") {
+      await page.locator("#agent-notice").waitFor({ state: "hidden" });
+      assert.equal(await page.inputValue("#agent-picker"), target);
+      assert.equal(
+        await page.locator("#run-form").evaluate((f) => f.inert),
+        false,
+      );
+    } else {
+      await page
+        .locator("#agent-notice")
+        .filter({ hasText: /unavailable|Could not load/ })
+        .waitFor();
+      assert.equal(
+        await page.locator("#run-form").evaluate((f) => f.inert),
+        true,
+      );
+      await page.locator("#run-form").evaluate((f) => f.requestSubmit());
+    }
+  }
+
   assert(
     requests.length >= 6 && requests.every((v) => v === "/api/operations/save"),
     JSON.stringify(requests),

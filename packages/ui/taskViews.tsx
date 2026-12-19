@@ -132,6 +132,7 @@ function TaskEditor({
   return (
     <Dialog title={title} onClose={onClose} busy={busy}>
       <form
+        inert={busy}
         id="editor"
         className="space-y-5"
         onSubmit={async (e) => {
@@ -293,9 +294,11 @@ function TaskEditor({
 }
 
 function Calendar({
+  project,
   items,
   edit,
 }: {
+  project: string;
   items: RecordItem[];
   edit: (item: RecordItem) => void;
 }) {
@@ -386,7 +389,9 @@ function Calendar({
                     : "opacity-50"
                 }
                 aria-label={"Add task on " + day}
-                onClick={() => edit(newTask("open", taskDueAtFromDate(day)))}
+                onClick={() =>
+                  edit(newTask("open", taskDueAtFromDate(day), project || null))
+                }
               >
                 {date.getDate()}
               </button>
@@ -422,6 +427,8 @@ function Calendar({
 export function TaskViews(actions: Actions) {
   const { entries, save, remove, error, busy } = actions;
   const projects = entries.filter((t) => t.kind === "project");
+  const initialProject =
+    projects.find((p) => p.id === params.get("project"))?.id || null;
   const tasks = entries.filter((t) => t.kind === "task");
   const find = (id?: string | null) => entries.find((t) => t.id === id);
   const [draft, edit] = useState<RecordItem | undefined>(() => {
@@ -435,13 +442,14 @@ export function TaskViews(actions: Actions) {
       const factory = entries.find(
         (f) => f.kind === "factory" && f.id === params.get("factory"),
       );
-      return { ...newTask(status), factoryId: factory?.id ?? null };
+      return {
+        ...newTask(status, null, initialProject),
+        factoryId: factory?.id ?? null,
+      };
     }
   });
   const [filter, filtering] = useState(false),
-    [project, choose] = useState(
-      projects.find((p) => p.id === params.get("project"))?.id || "",
-    ),
+    [project, choose] = useState(initialProject || ""),
     [agent, assign] = useState("");
   const [query, search] = useState(""),
     [sort, order] = useState("Recent"),
@@ -653,7 +661,7 @@ export function TaskViews(actions: Actions) {
           )}
           {tab === "calendar" ? (
             tasks.length ? (
-              <Calendar items={items} edit={edit} />
+              <Calendar project={project} items={items} edit={edit} />
             ) : (
               <EmptyCalendar
                 onCreate={() =>
@@ -661,6 +669,7 @@ export function TaskViews(actions: Actions) {
                     newTask(
                       "open",
                       taskDueAtFromDate(taskCalendarDateKey(new Date())),
+                      project || null,
                     ),
                   )
                 }
@@ -680,7 +689,11 @@ export function TaskViews(actions: Actions) {
             </section>
           ) : !tasks.length ? (
             <div className="flex min-h-[42vh] items-center justify-center py-2">
-              <EmptyBoard openCreateModal={() => edit(newTask())} />
+              <EmptyBoard
+                openCreateModal={() =>
+                  edit(newTask("open", null, project || null))
+                }
+              />
             </div>
           ) : (
             <div id="board" className="flex gap-4 overflow-x-auto pb-3">

@@ -120,6 +120,12 @@ try {
   await page.getByText("Save new version",{exact:true}).click();
   await form.getByRole("heading",{name:"Waitlist"}).waitFor();
   await form.getByText("No records yet.").waitFor();
+  await page.goto(origin+"/artifacts");
+  const website=page.getByRole("link",{name:/Open in Build/}).first();
+  await website.waitFor();
+  assert.equal(await page.locator("iframe").count(),0);
+  await website.click();
+  await frame.getByRole("heading",{name:"Project"}).waitFor();
   assert.equal(calls.length,5);
   assert.deepEqual(external,[]);
   console.log("Passed Build preview isolation, source download, local edits, AI revision, version history, drafts, phone layout, private records and multi-file project preview.");

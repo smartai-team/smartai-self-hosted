@@ -28,7 +28,10 @@ export type RecordItem = {
   objective?: string;
   steps?: Array<{ agent: string; name: string }>;
 };
+type Output = { id: string; feature: "build" | "imagine"; name: string };
+const outputKind = (o: Output) => (o.feature === "build" ? "Website" : "Image");
 export type Data = {
+  outputs?: Output[];
   entries: RecordItem[];
   schedules: { operation: string; minutes: number }[];
 };
@@ -98,7 +101,12 @@ function useRecords() {
     [busy, wait] = useState(false);
   const lock = useRef(false);
   async function load(signal?: AbortSignal) {
-    const response = await fetch("/api/operations", { signal });
+    const response = await fetch(
+      location.pathname === "/artifacts"
+        ? "/api/operations?library=1"
+        : "/api/operations",
+      { signal },
+    );
     if (!response.ok) throw Error();
     const result = await response.json();
     if (!signal?.aborted) set(result);
@@ -183,13 +191,20 @@ export function Collection() {
   if (!data) return <p role="status">{error || "Loading…"}</p>;
   const props = { entries: data.entries, error, ...actions };
   return location.pathname === "/artifacts" ? (
-    <Artifacts {...props} />
+    <Artifacts {...props} outputs={data.outputs ?? []} />
   ) : (
     <TaskViews {...props} />
   );
 }
 
-function Artifacts({ entries, save, remove, error, busy }: Actions) {
+function Artifacts({
+  entries,
+  save,
+  remove,
+  error,
+  busy,
+  outputs,
+}: Actions & { outputs: Output[] }) {
   const [draft, edit] = useState<RecordItem>(),
     [preview, open] = useState<RecordItem>();
   const [query, search] = useState(""),
@@ -197,9 +212,17 @@ function Artifacts({ entries, save, remove, error, busy }: Actions) {
     [filter, select] = useState("All");
   const all = entries.filter((e) => e.kind === "artifact"),
     items = all.filter((e) => archived || !e.archived);
+  const recent = outputs.slice(0, 50);
+  const media = recent.filter(
+    (o) =>
+      (filter === "All" || filter === outputKind(o)) &&
+      o.name.toLowerCase().includes(query.toLowerCase()),
+  );
   const results = items.filter(
     (e) =>
-      (filter !== "Favorites" || e.favorite) &&
+      (filter === "All" ||
+        filter === "Document" ||
+        (filter === "Favorites" && e.favorite)) &&
       (e.name + " " + e.body).toLowerCase().includes(query.toLowerCase()),
   );
   return (
@@ -214,7 +237,7 @@ function Artifacts({ entries, save, remove, error, busy }: Actions) {
         </button>
       </div>
       {error && !draft && <p role="alert">{error}</p>}
-      {!all.length ? (
+      {!all.length && !recent.length ? (
         <EmptyArtifacts
           startArtifactsDemo={() => location.assign("/chat?demo=artifact")}
         />
@@ -240,7 +263,12 @@ function Artifacts({ entries, save, remove, error, busy }: Actions) {
           </div>
           <div className="flex flex-wrap gap-2 items-center">
             <span className="text-xs font-semibold uppercase">Type</span>
-            {["All", "Favorites", "Document"].map((key) => (
+            {[
+              "All",
+              "Favorites",
+              "Document",
+              ...new Set(recent.map(outputKind)),
+            ].map((key) => (
               <button
                 key={key}
                 aria-pressed={key === filter}
@@ -250,12 +278,38 @@ function Artifacts({ entries, save, remove, error, busy }: Actions) {
                 {key} (
                 {key === "Favorites"
                   ? items.filter((e) => e.favorite).length
-                  : items.length}
+                  : key === "All"
+                    ? items.length + recent.length
+                    : key === "Document"
+                      ? items.length
+                      : recent.filter((o) => outputKind(o) === key).length}
                 )
               </button>
             ))}
           </div>
           <div className="sat-cards">
+            {media.map((o) => (
+              <a
+                key={o.id}
+                className="sat-card"
+                href={"/" + o.feature + "?run=" + encodeURIComponent(o.id)}
+              >
+                <small>Private · {outputKind(o)}</small>
+                {o.feature === "imagine" && (
+                  <img
+                    loading="lazy"
+                    alt=""
+                    className="rounded-lg w-full aspect-video object-cover"
+                    src={"/api/runs/" + encodeURIComponent(o.id) + "/image"}
+                  />
+                )}
+                <h2 className="text-xl font-bold">{o.name || outputKind(o)}</h2>
+                <span className="text-sm font-semibold">
+                  {o.feature === "build" ? "Open in Build" : "Open in Imagine"}{" "}
+                  ↗
+                </span>
+              </a>
+            ))}
             {results.map((e) => (
               <article key={e.id} className="sat-card">
                 <div className="flex items-center justify-between">
@@ -300,7 +354,20 @@ function Artifacts({ entries, save, remove, error, busy }: Actions) {
               </article>
             ))}
           </div>
-          {!results.length && (
+          {outputs.length > 50 && (
+            <p>
+              Showing the 50 most recent websites and images. See{" "}
+              <a href="/build" className="underline">
+                Build
+              </a>{" "}
+              or{" "}
+              <a className="underline" href="/imagine">
+                Imagine
+              </a>{" "}
+              for more.
+            </p>
+          )}
+          {!results.length && !media.length && (
             <p>
               {filter === "Favorites"
                 ? "No favorite artifacts yet"
@@ -330,6 +397,7 @@ function Artifacts({ entries, save, remove, error, busy }: Actions) {
           onClose={() => edit(undefined)}
         >
           <form
+            inert={busy}
             className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
@@ -397,16 +465,13 @@ export function FactoryOverview() {
   const done = tickets.filter((t) => t.status === "done");
   const metrics = [
     ["Tickets done", done.length],
-    [
-      "Ready to run",
-      tickets.filter((t) => t.status === "open" && t.storyPoints).length,
-    ],
+    ["To do", tickets.filter((t) => t.status === "open").length],
     [
       "In review",
       tickets.filter((t) => ["review", "needs_approval"].includes(t.status!))
         .length,
     ],
-    ["Needs attention", tickets.filter((t) => t.status === "blocked").length],
+    ["Blocked", tickets.filter((t) => t.status === "blocked").length],
   ];
   return (
     <div className="sf-shell sf-runtime">
@@ -433,32 +498,6 @@ export function FactoryOverview() {
             </strong>
           </div>
         ))}
-        <div className="sf-card sf-approval-history">
-          <div className="sf-approval-summary">
-            <span>Auto-approval rate</span>
-            <strong>—</strong>
-            <small>
-              {done.length
-                ? "No automatic evaluations recorded"
-                : "No finished Factory tickets yet"}
-            </small>
-          </div>
-          <div className="sf-approval-bars">
-            <div className="sf-approval-legend">
-              <span>Evaluated in the last 14 days</span>
-              <span data-series="automatic">Automatic</span>
-              <span data-series="reviewed">Reviewed</span>
-            </div>
-            <div
-              className="flex items-end justify-around gap-2 h-14"
-              aria-label="No recorded evaluations"
-            >
-              {Array.from({ length: 14 }, (_, i) => (
-                <span key={i} className="rounded-full h-1 w-3 bg-slate-300" />
-              ))}
-            </div>
-          </div>
-        </div>
       </div>
       {active ? (
         <section className="sf-card sf-panel">

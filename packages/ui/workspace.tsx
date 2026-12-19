@@ -150,7 +150,7 @@ function Dashboard(){
  if(!data)return <p role="status">Loading dashboard…</p>
  return <><h1>Dashboard</h1><DashboardHome entries={data.entries} dailyTokens={data.dailyTokens} activeDelegations={data.activeDelegations}/>
  <details className="mt-6"><summary className="cursor-pointer font-semibold">Automations and recent runs</summary>
- <a className="sat-row" href="/automations">{data.schedules.length} active schedules</a>
+ <a className="sat-row" href="/automations?tab=scheduled-jobs">{data.schedules.length} active schedules</a>
  {data.runs.slice(0,8).map(r=><a key={r.id} className="sat-row" href={"/?run="+encodeURIComponent(r.id)}>{r.prompt}<small>{r.feature} · {r.status}</small></a>)}</details></>
 }
 function mount(id:string,content:React.ReactNode){const element=document.getElementById(id);if(element)createRoot(element).render(content)}

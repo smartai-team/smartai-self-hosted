@@ -297,7 +297,16 @@ export function startWorkspace(env = process.env) {
         return rows.map(row=>row.kind==="delegation"?agents[index++]:row);
       }
       if (req.method === "GET" && path === "/api/operations")
-        return reply(200, { agentModels:choices(), activeDelegations: workspace.db.prepare(`
+        return reply(200, {
+          ...(new URL(req.url,"http://localhost").searchParams.get("library")==="1" ? {
+            // Only owner-visible metadata. The viewer still uses the normal sandboxed run routes.
+            outputs: workspace.db.prepare(`
+              SELECT id, feature, substr(prompt,1,120) AS name FROM runs
+              WHERE feature IN ('build','imagine') AND status='complete'
+              ORDER BY rowid DESC LIMIT 51
+            `).all()
+          } : {}),
+          agentModels:choices(), activeDelegations: workspace.db.prepare(`
           SELECT parent.id, json_extract(parent.operation,'$.name') AS name, json_extract(child.operation,'$.role') AS role
           FROM runs child JOIN runs parent ON parent.id=json_extract(child.operation,'$.parent')
           WHERE child.feature='agent' AND child.status='running' AND parent.status='running' AND parent.feature='delegation'
@@ -430,7 +439,7 @@ export function startWorkspace(env = process.env) {
       const chunks = [];
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : path==="/api/project/save"?400000:32000))
+        if (size > (path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : path==="/api/project/save"?400000:path==="/api/operations/save"?160000:32000))
           return reply(413, { error: "REQUEST_TOO_LARGE" });
         chunks.push(chunk);
       }
