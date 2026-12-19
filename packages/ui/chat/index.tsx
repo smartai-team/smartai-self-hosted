@@ -1,3 +1,4 @@
+import { BuildPicker } from "./BuildPicker";
 import { createRoot } from "react-dom/client";
 import { BuildNavIcon, ImagineNavIcon } from "../components/navigation";
 import {
@@ -17,7 +18,12 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
   if (build || imagine) {
     createRoot(document.getElementById("mode-info")!).render(build ? <BuildInfo /> : <ImagineInfo />);
   }
-  if (build) createRoot(document.getElementById("build-intro")!).render(<BuildIntro />);
+  if (build) {
+    createRoot(document.getElementById("build-intro")!).render(<BuildIntro />);
+    const picker = document.createElement("div");
+    composer.before(picker);
+    createRoot(picker).render(<BuildPicker />);
+  }
   if (imagine) {
     document.getElementById("imagine-tabs")!.className = IMAGINE_TABS;
     document.getElementById("prompt")!.className = IMAGINE_INPUT;

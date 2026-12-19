@@ -154,6 +154,25 @@ labels.update(re.findall(r'^  (?:apiKey|accessToken)\("([^"]+)", "[^"]+", "([^"]
 display={key:labels[key] for key in ids if key in labels}
 if len(display)<100: raise ValueError('Check Cloud connector display labels')
 write('lib/connectorDisplay.ts',('export const connectorLabels: Record<string,string> = '+json.dumps(display,ensure_ascii=False,indent=2)+'\n').encode())
+# Keep Cloud's layout and provider identity components. The direct install
+# reports configuration, never Cloud subscription metering or hosted keys.
+for f in ('components/ModelProviderLogo.tsx','lib/modelProviderBrand.ts'):
+ write(f,(source/'src'/f).read_bytes())
+for asset in ('claude','gemini','grok','kimi','openai-mono','openai','openrouter'):
+ f='brand/providers/'+asset+'.svg'
+ write(f,(source/'public'/f).read_bytes())
+providers=(source/'src/components/FoundationProvidersSection.tsx').read_text()
+providers=providers.replace('import { summarizeCodingPlanUsage, type CodingPlanUsageStatus } from "../../lib/codingPlanSubscriptionUsage";','')
+providers=providers.replace('  if (provider.id === "anthropic") return "Claude subscription";','')
+providers=providers.replace('const usageSummary = summarizeCodingPlanUsage(usage);','const usageSummary = usage;')
+providers=providers.replace('  onConnect: () => void;\n};','  onConnect: () => void;\n  control?: React.ReactNode;\n};',1)
+providers=providers.replace('                  if (!connectBusy) provider.onConnect();','                  if (!connectBusy && !provider.control) provider.onConnect();')
+providers=providers.replace('cursor-pointer flex-col','flex-col')
+providers,n=re.subn(r'<ProviderAction\s+connected=\{provider.byokConnected\}[^>]+/>',r'{provider.control ?? (\g<0>)}',providers)
+if n!=2: raise ValueError('Review provider controls')
+providers=providers.replace('Connect Your Own Keys','{providers.some(p=>p.supercharge)?"OpenAI subscription":"Connect Your Own Keys"}')
+providers=providers.replace('import { useEffect','type CodingPlanUsageStatus = {tone:"expired"|"blocked"};\nimport { useEffect')
+write('components/FoundationProvidersSection.tsx',providers.encode())
 for area in ['tasks','agents','artifacts','automations','factories','skills','chat']:
  subprocess.run([sys.executable,str(target/area/'import.py'),*sys.argv[1:]],check=True)
 # Finish all extractions before replacing any snapshot.

@@ -125,3 +125,10 @@
 #model-panel.sat-connect-banner .plan-usage {display:none}
 #workspace.sat-preview-only #submit{cursor:not-allowed;opacity:.55}
 #workspace #run-button {min-width:0;border:0;margin:0;padding:0}
+
+dialog.sat-build-picker {
+  width: min(72rem, 100% - 1.5rem); max-width: none; max-height: 96dvh;
+  padding: 0; margin: auto; background: transparent; border: 0; border-radius: 1rem;
+}
+dialog.sat-build-picker::backdrop { background: rgb(0 0 0 / .5); backdrop-filter: blur(1px); }
+dialog.sat-build-picker .grid.overflow-y-auto { grid-auto-rows: max-content; align-content: start; }

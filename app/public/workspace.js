@@ -154,6 +154,14 @@ async function load() {
   providerReady = Boolean(state.runtime) && (!state.plan || state.plan.connected === true) &&
     ((!state.plan && state.runtime!=="lightweight") || state.direct.models.some(m=>m.id===state.modelId && m.configured));
   previewOnly = Boolean(state.plan && !state.plan.connected && ["","chat","build","imagine"].includes(route));
+  if (location.pathname === "/settings") {
+    const directory = $("provider-directory");
+    directory.providers = {
+      subscription: state.plan ? { connected: !!state.plan.connected } : null,
+      models: state.direct.models.map(({id,configured})=>({id,configured})),
+    };
+    directory.dispatchEvent(new Event("providers"));
+  }
   const setup = !providerReady || location.pathname === "/settings";
   if (providerReady) listRestarts();
   else {

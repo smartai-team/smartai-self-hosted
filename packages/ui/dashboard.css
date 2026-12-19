@@ -3,7 +3,7 @@
 main>#overview{max-width:none;min-width:0}
 #overview .sat-home{display:flex;flex-direction:column;gap:1.25rem;min-width:0;color:var(--atelier-text);font-family:var(--mc-font-body)}
 #overview .sat-home>header{margin:0 0 1.5rem}
-#overview .sat-home h1{font-family:var(--mc-font-title);font-size:1.5rem;line-height:1.2;font-weight:700;margin:0}
+#overview .sat-home h1{font-family:var(--mc-font-title);font-size:1.5rem;line-height:2rem;font-weight:600;margin:0}
 #overview .sat-home h2{margin:0;font-size:1rem;letter-spacing:normal;line-height:1.25}
 #overview .sat-home section[aria-label="Needs your attention"] h2,#overview .sat-home section[aria-label="Happening now"] h2{font-weight:700}
 #overview .sat-home section[aria-label="Current workload"] h2{font-weight:600}
@@ -29,3 +29,6 @@ main>#overview{max-width:none;min-width:0}
  #overview .sat-home h1{font-size:1.2rem}
  #overview .sat-home section[aria-label="Needs your attention"]>div:first-child{flex-wrap:wrap}
 }
+
+#overview .sat-home>header{min-height:2.75rem}
+#overview .sat-home>header button[aria-label="Filter widgets by date range"]{min-height:2.5rem;padding-block:.5rem;border-radius:999px}

@@ -35,9 +35,9 @@ body>main>:not(dialog){max-width:none}
  [data-compact=true] #navigation .sat-quick button{padding-inline:0}
  [data-compact=true] #navigation nav a{justify-content:center}
 }
-#navigation aside{padding:1.5rem .75rem 1rem .5rem}
+#navigation aside{padding:2.5rem .75rem 1rem .5rem}
 .sat-brand{flex:none;padding:0 0 1rem;min-height:0;gap:.75rem;margin-bottom:1rem}
-.sat-brand strong{font:700 1.25rem/1.2 var(--mc-font-title)}
+.sat-brand strong{font:700 .9375rem/1.2 var(--mc-font-title)}
 .sat-brand img{width:2.25rem;height:2.25rem}
 .sat-brand button{border:1px solid var(--atelier-border);border-radius:.5rem;width:2rem;height:2rem;display:grid;place-items:center;padding:0}
 #navigation nav{flex:0 1 auto;display:flex;flex-direction:column;gap:.25rem;padding:0;min-height:0}
@@ -77,3 +77,19 @@ main:has(#catalog[data-tab=files]) :is(#entries,#timers,#saved-title,#schedules-
 main .sat-context-tabs a[aria-current]{color:white}
 main .sat-context-tabs a:not([aria-current]),#catalog .sat-catalog-search button[aria-pressed=false],#catalog .sat-catalog-search button[aria-expanded=false]{color:var(--atelier-text);background:var(--atelier-surface);border-color:var(--atelier-border)}
 #catalog small[role=status]{margin:1rem 0}
+
+main.collection .tasks-page>h1.sr-only+*,#agent-view .agents-page>h1.sr-only+*{margin-top:0!important}
+#automation-header:empty{display:none}
+main:has(#automation-header:not(:empty)) #overview-heading{margin:0}
+#catalog .sat-catalog-search{margin-top:0}
+#catalog .sat-catalog-search input{padding-block:.5rem}
+#catalog small[role=status]{margin-top:.5rem}
+#provider-directory:not(:empty){margin-block:1.5rem}
+#provider-directory img{border-radius:0}
+#provider-directory .sat-provider-control button{font-size:.875rem;margin:0;padding:.5rem .875rem}
+#provider-directory .sat-provider-control #connect-plan{background:var(--atelier-primary);color:#fff;width:100%}
+#provider-directory .sat-provider-control{min-width:0}
+#provider-directory .sat-provider-control button:disabled{cursor:wait}
+#model-panel:has(#provider-directory:not(:empty)) #setup-title{display:none}
+#model-panel:has(#provider-directory:not(:empty)) #plan{font-size:.875rem;color:var(--atelier-text-muted)}
+#model-panel:has(#provider-directory:not(:empty)) #plan .plan-usage{display:inline-block;margin-left:.5rem}

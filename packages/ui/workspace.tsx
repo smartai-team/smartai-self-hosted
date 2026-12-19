@@ -271,7 +271,9 @@ if (active === "/automations") {
  mount("automation-header", <AutomationHeader tab={tab} onCreate={() => createDraft()}/>)
  mount("workflow-intro", <Automations tab={tab}/>)
 }
+import {LocalProviders} from "./context/LocalProviders"
 if(path==="/settings"){
+ mount("provider-directory",<LocalProviders/>)
  document.getElementById("setup-title")?.classList.add("sat-runtime-heading")
  mount("settings-tabs",<SettingsTabs/>)
  mount("appearance",<Appearance/>)
@@ -384,11 +386,14 @@ import {connectorLabels} from "./lib/connectorDisplay"
 
 const contextTab=path==="/computer"?"computer":new URLSearchParams(location.search).get("tab")==="files"?"files":"connectors"
 function ContextHeader(){
- return <div className="sat-context-tabs flex flex-wrap items-center gap-2">
+ return <><div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+  <PageTitleWithInfo title="Context" info="Use your local files and approved connectors. Your AI provider receives the data returned by a connector when you run it."/>
+  {contextTab==="connectors"&&<UiButton onClick={()=>document.getElementById("new-entry")?.click()}>＋ New connector</UiButton>}
+ </div><div className="sat-context-tabs flex flex-wrap items-center gap-2">
  {(["connectors","files","computer"] as const).map((key,i)=>
   <a key={key} className={tabClass(contextTab===key)} aria-current={key===contextTab?"page":undefined}
     href={key==="computer"?"/computer":"/context?tab="+key}>{["Connectors","Files","Agent Computer"][i]}</a>)}
- </div>
+ </div></>
 }
 
 type Integration={id:string,title:string,category:string,status:"configured"|"connected"|"authorize"|"setup"}
@@ -418,10 +423,6 @@ function Connectors(){
   [c.title,c.category,c.id,connectorLabels[c.id]].join(" ").toLowerCase().includes(term.trim().toLowerCase())
  ).sort((a,b)=>(sort==="asc"?1:-1)*a.title.localeCompare(b.title))
  return <div>
- <div className="flex flex-wrap items-center justify-between gap-4">
-  <PageTitleWithInfo title="Connectors" info="Only configured read endpoints can run. Your AI provider receives the returned data."/>
-  <UiButton onClick={()=>document.getElementById("new-entry")?.click()}>＋ New connector</UiButton>
- </div>
  <div className="sat-catalog-search">
   <input type="search" aria-label="Search connectors" placeholder="Search connectors, categories, or capabilities…" value={term} onChange={e=>search(e.target.value)}/>
   <PillDropdownSelect placement="auto" keyboardNavigation aria-label="Sort connectors" value={sort} onChange={order}
@@ -467,5 +468,5 @@ function Connectors(){
 if(path==="/computer")mount("context-head",<ContextHeader/>)
 else if(active==="/context"){
  document.getElementById("catalog")!.dataset.tab=contextTab
- mount("catalog",<><ContextHeader/>{contextTab==="files"?<><PageTitleWithInfo title="Files" info="Manage text files in your local project."/><Files/></>:<Connectors/>}</>)
+ mount("catalog",<><ContextHeader/>{contextTab==="files"?<Files/>:<Connectors/>}</>)
 }

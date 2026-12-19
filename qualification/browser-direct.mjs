@@ -75,6 +75,15 @@ try {
   });
   page.setDefaultTimeout(9000);
   await page.goto(origin + "/settings");
+  const directory = page.locator("#provider-directory");
+  await directory.getByText("Anthropic API Key").waitFor();
+  await directory.getByRole("button",{name:"List",exact:true}).click();
+  assert.equal(await directory.locator("section").count(),0);
+  await directory.getByRole("button",{name:"Grid",exact:true}).click();
+  assert.equal(await directory.locator("section").count(),7);
+  await directory.locator("section").filter({hasText:"Anthropic API Key"}).getByRole("button",{name:"Configure"}).click();
+  await page.getByRole("dialog").getByText("ANTHROPIC_API_KEY").waitFor();
+  await page.getByRole("button",{name:"Done",exact:true}).click();
   await page.check('input[value="lightweight"]');
   await page.selectOption("#direct-model", "anthropic/claude-sonnet-5-5");
   await page.click("#save");

@@ -236,6 +236,12 @@ try{
    await page.locator('nav a[aria-current="page"], .sat-account button[aria-current="page"]').waitFor({state:"attached"});
    await page.locator("main h1:visible").first().waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,path+" "+width);
+   if(width===1280 && ["/agents","/tasks","/automations","/context","/artifacts","/skills","/factories"].includes(path)){
+     const lead=page.locator("main :is(h1:not(.sr-only),button,a):visible").first();
+     await lead.waitFor();
+     const box=await lead.boundingBox();
+     assert.ok(Math.abs(box.x-323)<1 && Math.abs(box.y-42.5)<2,path+" Cloud alignment "+JSON.stringify(box));
+   }
    if(process.env.SAT_SCREENSHOTS && ["/dashboard","/tasks","/chat","/settings","/factories"].includes(path))
     await page.screenshot({path:join(process.env.SAT_SCREENSHOTS,path.slice(1)+width+".png")});
   }

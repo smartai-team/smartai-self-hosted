@@ -259,7 +259,7 @@ export function startWorkspace(env = process.env) {
         res.writeHead(303,{Location:destination,"Set-Cookie":"sat_plan=; Max-Age=0; HttpOnly; Path=/auth/callback; SameSite=Lax"});
         return res.end();
       }
-      if (req.method === "GET" && /^\/brand\/(?:connectors|imagine\/inspiration|automations\/(?:templates|workflow-templates))\/[a-z0-9_-]+\.(?:png|jpg|svg)$/.test(path)) {
+      if (req.method === "GET" && /^\/brand\/(?:connectors|providers|imagine\/inspiration|automations\/(?:templates|workflow-templates))\/[a-z0-9_-]+\.(?:png|jpg|svg)$/.test(path)) {
         const type = {png:"image/png",jpg:"image/jpeg",svg:"image/svg+xml"}[path.split(".").pop()];
         try {
           const data = await readFile(new URL("../dist/web" + path, import.meta.url));

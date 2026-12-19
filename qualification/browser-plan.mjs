@@ -61,6 +61,23 @@ try{
     assert.equal(await page.locator("#runtime-form").isVisible(),false);
     assert.equal(await page.locator("#submit").isDisabled(),true);
     assert.equal(await page.locator("#prompt").isEditable(),false);
+    if(path==="/build"){
+      const choose=page.getByRole("button",{name:"Choose template"});
+      const picker=page.getByRole("dialog",{name:"New build"});
+      await choose.click();
+      await picker.getByPlaceholder(/Search SaaS/).fill("portfolio");
+      await picker.getByRole("button",{name:"Portfolio",exact:true}).click();
+      assert.equal(await page.inputValue("#prompt"),"");
+      await picker.getByRole("button",{name:"Continue with Portfolio",exact:true}).click();
+      const draft=await page.inputValue("#prompt");
+      assert.match(draft,/Portfolio template/);
+      await choose.click();
+      await picker.getByRole("button",{name:"Start from scratch",exact:true}).click();
+      await picker.getByRole("button",{name:"Continue with Start from scratch"}).click();
+      await page.getByRole("dialog",{name:"Confirm change"}).getByText("Cancel").click();
+      await picker.getByRole("button",{name:"Close",exact:true}).click();
+      assert.equal(await page.inputValue("#prompt"),draft);
+    }
     if(path==="/imagine"){
       await page.getByRole("button",{name:"Use Character sheet",exact:true}).click();
       assert.match(await page.inputValue("#prompt"),/character sheet/i);
@@ -98,6 +115,14 @@ try{
   await page.goto(origin+"/settings");
   }
   assert.equal(state.calls,3);
+  const directory=page.locator("#provider-directory");
+  await directory.getByText("OpenAI plan (Codex)").waitFor();
+  for (const layout of ["List","Grid"]) {
+    await directory.getByRole("button",{name:layout,exact:true}).click();
+    await directory.locator("#connect-plan").waitFor();
+    assert.equal(await page.locator("#connect-plan").count(),1);
+    assert.equal(await directory.getByText("Connected",{exact:true}).count(),1);
+  }
   await page.locator("#disconnect-plan").click();
   await page.getByText("Disconnected.",{exact:true}).waitFor();
   assert.equal(await page.locator("#runtime-form").isVisible(),false);
