@@ -99,3 +99,8 @@ main.collection dialog.sat-dialog.mc-task-detail-modal {
 @media(max-width:640px){
  main.collection dialog.sat-dialog.mc-task-detail-modal{width:calc(100vw - 1rem);height:calc(100dvh - 1rem)}
 }
+@media(max-width:480px){
+ nav[aria-label="Task form progress"] button > span.flex{flex-direction:column;align-items:flex-start;gap:.25rem}
+ nav[aria-label="Task form progress"] button > .pl-8{display:block;padding-left:0;overflow-wrap:anywhere}
+ nav[aria-label="Task form progress"] button .truncate{white-space:normal;overflow-wrap:anywhere}
+}
