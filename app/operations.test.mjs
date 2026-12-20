@@ -343,6 +343,8 @@ test("schedule admission is durable, remembers the selected engine and coalesces
     db.select("hermes", 0);
     const run = ops.tick(db.admit, 7200000);
     assert.equal(run.runtime, "hermes");
+    assert.deepEqual(ops.history(7200000).map(({id,at,status})=>[id,at,status]),[[run.id,7200000,"running"]]);
+    assert.equal(ops.history(7200000+31*86400000).length,0);
     assert.equal(run.operation.id, pulse.id);
     assert.equal(ops.tick(db.admit, 7200000), undefined);
     db.close();
@@ -376,4 +378,67 @@ test("task completion is server dated and reopening preserves the deadline", asy
   assert.equal(reopened.completedAt, undefined);
   assert.equal(reopened.dueAt, dueAt);
   assert.equal(work.save(id, 3, {...task, dueAt: null}).dueAt, null);
+});
+
+test("task relations survive older edits and can never schedule a project", async t=>{
+ const { DatabaseSync } = await import("node:sqlite");
+ const {registerChatActions}=await import("./chat-actions.mjs");
+ const db=new DatabaseSync(":memory:");
+ t.after(()=>db.close());
+ const work=workspaceOperations(db),projectId=randomUUID(),id=randomUUID();
+ const project=work.save(projectId,0,{kind:"project",name:"Launch",body:""});
+ assert.equal(work.runnable(project),false);
+ assert.throws(()=>work.schedule(randomUUID(),projectId,"No",1),/OPERATION_UNAVAILABLE/);
+ const task={kind:"task",name:"Draft",body:"Brief",status:"open"};
+ assert.throws(()=>work.save(id,0,{...task,factoryId:projectId}),/LINK_CHANGED/);
+ assert.throws(()=>work.save(id,0,{...task,storyPoints:4}));
+ work.save(id,0,{...task,projectId,needsApproval:true,assignee:"owner",priority:"p0",storyPoints:5});
+ const edited=work.save(id,1,{...task,status:"doing"});
+ assert.equal(edited.projectId,projectId);
+ assert.equal(edited.storyPoints,5);
+ assert.equal(edited.assignee,"owner");
+ assert.equal(edited.priority,"p0");
+ const tools=new Map();
+ registerChatActions(db,{id:randomUUID()},(key,description,schema,fn)=>tools.set(key,fn),true);
+ assert.throws(()=>tools.get("sat_update_task")({id,revision:2,name:"Draft",body:"Brief",status:"done"}),/OWNER_APPROVAL_REQUIRED/);
+ assert.throws(()=>work.remove(projectId,1),/UNLINK_TASKS_FIRST/);
+ assert.throws(()=>work.save(id,1,task),/REVISION_CHANGED/);
+ work.save(id,2,{...task,status:"done",projectId:null});
+ work.remove(projectId,1);
+ assert.equal(work.get(projectId),undefined);
+});
+test("archiving and favoriting drafts never publishes them",async t=>{
+ const { DatabaseSync }=await import("node:sqlite");
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ const work=workspaceOperations(db),id=randomUUID();
+ const item={kind:"artifact",body:"Private",name:"Brief",published:false};
+ work.save(id,0,{...item,favorite:true,archived:true});
+ assert.deepEqual(work.save(id,1,item),{...item,id,revision:2,favorite:true,archived:true});
+});
+
+test("multi-assignment, team links and legacy primary edits remain consistent", async t=>{
+ const {DatabaseSync}=await import("node:sqlite");
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ const work=workspaceOperations(db);
+ const [a,b,team,id,f,g]=Array.from({length:6},()=>randomUUID());
+ for(const agent of [a,b]) work.save(agent,0,{kind:"delegation",name:"Writer",agent:"writer",instructions:"Edit"});
+ for(const factory of [f,g]) work.save(factory,0,{kind:"factory",name:"Weekly",steps:[{agent:"main",instructions:"Check",name:"Review"}]});
+ const group={kind:"team",name:"Content",body:"",memberIds:["main",a],lead:a};
+ for (const invalid of [{lead:b},{memberIds:[a,a]},{memberIds:[a,g]},{memberIds:[]}]){
+  assert.throws(()=>work.save(team,0,{...group,...invalid}));
+ }
+ assert.equal(work.runnable(work.save(team,0,group)),false);
+ assert.throws(()=>work.schedule(randomUUID(),team,"no",20),/OPERATION_UNAVAILABLE/);
+ assert.throws(()=>work.remove(a,1),/UNLINK_TEAMS_FIRST/);
+ const task={kind:"task",name:"Post",body:"",status:"open"};
+ assert.throws(()=>work.save(id,0,{...task,assigneeIds:[a,f]}),/LINK_CHANGED/);
+ const saved=work.save(id,0,{...task,assigneeIds:["main",b,"owner"],factoryIds:[f,g]});
+ assert.equal(saved.assignee,"main");assert.equal(saved.factoryId,f);
+ const next=work.save(id,1,{...task,status:"doing",factoryId:f});
+ assert.deepEqual(next.assigneeIds,saved.assigneeIds);
+ assert.deepEqual(next.factoryIds,saved.factoryIds);
+ for (const linked of [b,g]) assert.throws(()=>work.remove(linked,1),/UNLINK_TASKS_FIRST/);
+ const cleared=work.save(id,2,{...task,assignee:"owner",factoryIds:[]});
+ assert.equal(cleared.factoryId,null);assert.equal(cleared.assignee,"owner");assert.equal(cleared.assigneeIds,undefined);
+ for(const linked of [b,g,team,a]) work.remove(linked,1);
 });

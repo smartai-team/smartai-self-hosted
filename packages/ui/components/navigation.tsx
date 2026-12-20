@@ -76,6 +76,21 @@ export function ArtifactsNavIcon() {
     </svg>
   );
 }
+export function ContextNavIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="h-[18px] w-[18px] shrink-0 fill-none stroke-current"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3.2 13.7a3.1 3.1 0 0 1-.3-4.5 3.3 3.3 0 0 1 2.7-4A3.8 3.8 0 0 1 10.3 3a4.1 4.1 0 0 1 5.3.8 4 4 0 0 1 4.1 3.3 4.2 4.2 0 0 1 1.2 5.4 3.4 3.4 0 0 1-4 3.4l1.7 4.8h-2.8l-2.6-4.1a4.2 4.2 0 0 1-5.2.5 3.5 3.5 0 0 1-4.8-3.4Z" />
+      <path d="M6 5.2c-.4 1.8.5 2.8 2 3M12.3 5.5c1 1.4.7 3-.5 4M3.2 13.7c.9-1.4 2.3-1.6 3.7-.9M10 14c.7-1.8 2.2-2.4 3.8-1.8M18.4 8.8c-1.5-.2-2.5.9-2.3 2.3" />
+    </svg>
+  );
+}
 export function SkillsNavIcon() {
   return (
     <svg
@@ -105,4 +120,19 @@ export function sidebar(desktopSidebarExpanded:boolean,isDarkTheme:boolean,sideb
         : "text-slate-600 hover:bg-white hover:text-indigo-600 hover:shadow-[0_14px_34px_rgba(15,23,42,0.18)] hover:font-semibold") +
     (sidebarNavBounceKey === bounceKey ? " animate-[sidebar-nav-tap_220ms_cubic-bezier(0.22,1,0.36,1)_1]" : "");
   return desktopNavClassName;
+}
+
+export function ChevronLeftIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current" strokeWidth="2">
+      <path d="m15 6-6 6 6 6" />
+    </svg>
+  );
+}
+export function ChevronRightIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current" strokeWidth="2">
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  );
 }

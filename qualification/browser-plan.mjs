@@ -51,7 +51,50 @@ try{
     const params=new URLSearchParams({client_id:"issued",state:state.params.get("state"),code:"fixture"});
     return route.fulfill({status:302,headers:{location:state.redirect+"?"+params}});
   });
-  await page.goto(origin+"/chat");
+  const attempts=[];
+  const watch=request=>{if(request.method()==="POST")attempts.push(new URL(request.url()).pathname)};
+  page.on("request",watch);
+  for(const [path,selector] of [["/","chat-intro"],["/build","build-intro"],["/imagine","image-inspiration"],["/chat","chat-intro"]]){
+    await page.goto(origin+path);
+    await page.locator("#"+selector).waitFor();
+    await page.locator("#connect-plan").waitFor();
+    assert.equal(await page.locator("#runtime-form").isVisible(),false);
+    assert.equal(await page.locator("#submit").isDisabled(),true);
+    assert.equal(await page.locator("#prompt").isEditable(),false);
+    if(path==="/build"){
+      const choose=page.getByRole("button",{name:"Choose template"});
+      const picker=page.getByRole("dialog",{name:"New build"});
+      await choose.click();
+      await picker.getByPlaceholder(/Search SaaS/).fill("portfolio");
+      await picker.getByRole("button",{name:"Portfolio",exact:true}).click();
+      assert.equal(await page.inputValue("#prompt"),"");
+      await picker.getByRole("button",{name:"Continue with Portfolio",exact:true}).click();
+      const draft=await page.inputValue("#prompt");
+      assert.match(draft,/Portfolio template/);
+      await choose.click();
+      await picker.getByRole("button",{name:"Start from scratch",exact:true}).click();
+      await picker.getByRole("button",{name:"Continue with Start from scratch"}).click();
+      await page.getByRole("dialog",{name:"Confirm change"}).getByText("Cancel").click();
+      await picker.getByRole("button",{name:"Close",exact:true}).click();
+      assert.equal(await page.inputValue("#prompt"),draft);
+    }
+    if(path==="/imagine"){
+      await page.getByRole("button",{name:"Use Character sheet",exact:true}).click();
+      assert.match(await page.inputValue("#prompt"),/character sheet/i);
+      await page.click("#history-tab");
+      await page.getByLabel("Search generations").waitFor();
+      await page.click("#composer-tab");
+      assert.equal(await page.locator("#project-browser").isVisible(),false);
+    }
+    await page.evaluate(()=>{
+      document.getElementById("prompt").value="A sample draft";
+      document.getElementById("run-form").requestSubmit();
+    });
+    await page.locator("#prompt").press("Enter");
+  }
+  assert.deepEqual(attempts,[]);
+  assert.equal(state.calls,0);
+  page.off("request",watch);
   await page.locator("#connect-plan").click();
   await page.locator("#plan-ok").click();
   assert.equal(state.calls,0);
@@ -72,10 +115,33 @@ try{
   await page.goto(origin+"/settings");
   }
   assert.equal(state.calls,3);
+  const directory=page.locator("#provider-directory");
+  await directory.getByText("OpenAI plan (Codex)").waitFor();
+  for (const label of ["Claude Code","Anthropic","Google Gemini","OpenAI","Kimi","Grok","Z.ai","OpenRouter"]) {
+    await directory.getByText(label==="Claude Code"?label:label+" API Key",{exact:true}).waitFor();
+  }
+  await directory.locator("section").filter({hasText:"Anthropic API Key"}).getByRole("button",{name:"Setup instructions"}).click();
+  await page.getByRole("dialog").getByText("SAT_AGENT_ANTHROPIC_API_KEY").waitFor();
+  await page.getByRole("button",{name:"Done",exact:true}).click();
+  for (const layout of ["List","Grid"]) {
+    await directory.getByRole("button",{name:layout,exact:true}).click();
+    await directory.locator("#connect-plan").waitFor();
+    assert.equal(await page.locator("#connect-plan").count(),1);
+    assert.equal(await directory.getByText("Connected",{exact:true}).count(),1);
+    assert.equal(await directory.locator('img[src="/brand/providers/claude.svg"]').count(),2);
+    await directory.getByRole("button",{name:"Sign-in instructions"}).click();
+    await page.getByRole("dialog").getByText("claude auth login",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Done",exact:true}).click();
+  }
   await page.locator("#disconnect-plan").click();
   await page.getByText("Disconnected.",{exact:true}).waitFor();
   assert.equal(await page.locator("#runtime-form").isVisible(),false);
-  console.log("Plan browser sign-in, model selection, three simulated runtime responses, reload and disconnect passed");
+  await page.goto(origin+"/chat");
+  await page.locator("#connect-plan").waitFor();
+  await page.locator("#chat-intro").waitFor();
+  assert.equal(await page.locator("#submit").isDisabled(),true);
+  assert.equal(state.calls,3);
+  console.log("Disconnected previews, plan browser sign-in, model selection, three simulated runtime responses, reload and disconnect passed");
 }finally{
   globalThis.fetch=original;
   await browser?.close();

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <link rel="icon" href="/logo.png">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Smart AI Teams</title>
@@ -12,13 +13,16 @@
     <div id="navigation"></div>
     <main>
       <div id="overview"></div>
+      <div id="settings-tabs" class="atelier-theme"></div>
+      <div id="model-panel">
+      <div id="provider-directory"></div>
       <section id="setup" hidden>
         <h1 id="setup-title">Choose your runtime</h1>
         <div id="plan" hidden>
           <p id="plan-notice"></p>
           <button id="connect-plan" type="button">Continue with ChatGPT</button>
           <button id="disconnect-plan" type="button">Disconnect</button>
-          <p><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></p>
+          <p class="plan-usage"><a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></p>
           <dialog id="plan-welcome" aria-labelledby="welcome-heading">
             <h2 id="welcome-heading">Your ChatGPT plan is connected</h2>
             <p>Eligible requests use your plan or credits, including scheduled runs. Manage usage in ChatGPT settings.</p>
@@ -35,7 +39,8 @@
           <button type="submit" id="save">Save runtime</button>
         </form>
       </section>
-      <div id="appearance"></div>
+      </div>
+      <div id="appearance" class="atelier-theme" hidden></div>
       <section id="restart-panel" aria-labelledby="restart-title" hidden>
         <h2 id="restart-title" tabindex="-1">Runs using a previous runtime</h2>
         <div id="restart-list"></div>
@@ -58,20 +63,28 @@
       </dialog>
       <section id="workspace" hidden>
         <div class="heading">
-          <h1 id="workspace-title">Chat</h1>
-          <a id="active" href="/settings"></a>
-          <small id="plan-badge" hidden>Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></small>
-        </div>
-        <small>AI answers can be wrong, incomplete, misleading or outdated. Check facts independently before relying on them.</small>
+          <div class="workspace-mode">
+            <h1 id="workspace-title">Chat</h1>
+            <div id="mode-info"></div>
+          </div>
         <nav id="imagine-tabs" hidden aria-label="Imagine">
           <button type="button" aria-pressed="true" id="composer-tab">Composer</button>
           <button type="button" aria-pressed="false" id="history-tab">Generations</button>
+          <button type="button" aria-pressed="false" id="graph-tab">Graph</button>
+          <button type="button" aria-pressed="false" id="assets-tab">Assets</button>
         </nav>
-        <div id="creation-title"></div><article id="detail"></article>
+          <a id="active" href="/settings"></a>
+          <small id="plan-badge" hidden>Using ChatGPT plan · <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage ↗</a></small>
+        </div>
+        <div id="imagine-library" class="atelier-theme" hidden></div>
+        <small>AI answers can be wrong, incomplete, misleading or outdated. Check facts independently before relying on them.</small>
+        <div id="build-intro" hidden></div><div id="chat-intro" hidden></div><div id="creation-title"></div><article id="detail"></article>
         <label id="agent-target" hidden>Chat with
           <select id="agent-picker"><option value="">Main agent</option></select>
           <small id="agent-hint"></small>
         </label>
+        <p role="status" id="agent-notice" hidden></p>
+        <p id="demo-guidance" hidden>Check Allow edits to let the main agent save a private draft. Review the prompt before sending. This uses your selected model.</p>
         <form id="run-form">
           <label for="feature">Create</label
           ><select id="feature">
@@ -84,9 +97,18 @@
             ><input id="allow-actions" type="checkbox" /> Allow edits, computer requests and paid runs with my key. Publishing and schedules still require review.</label
           >
           <label id="project-permission" hidden><input id="allow-project" type="checkbox"/> Allow code and project files for this message. The model can read and edit saved files and notes. Sandbox results go to your AI provider.</label>
-          <label for="prompt" id="brief-label">Brief</label
-          ><textarea id="prompt" rows="4" maxlength="6000" required></textarea
-          ><div id="run-button"><button id="submit" type="submit">Run</button></div>
+          <section id="image-references" hidden aria-label="Reference image">
+            <div id="reference-choices"></div>
+            <small id="reference-status" role="status"></small>
+          </section>
+          <small id="image-setup" hidden>Generation requires an OpenAI API key for this workspace. <a href="/settings">View Models</a></small>
+          <small id="image-cost" hidden>Generating an image uses your paid OpenAI API key.</small>
+          <div id="composer">
+            <label for="prompt" id="brief-label">Brief</label>
+            <textarea id="prompt" rows="3" maxlength="6000" required></textarea>
+            <span id="composer-icon" aria-hidden="true"></span>
+            <fieldset id="run-button" disabled><button id="submit" type="submit">Run</button></fieldset>
+          </div>
         </form>
         <details id="memory-panel" hidden>
           <summary id="memory-title">Chat memory</summary>
@@ -139,6 +161,8 @@
         </details>
         <h2 id="recent-title">Recent runs</h2>
         <div id="runs"></div>
+        <div id="image-history" class="atelier-theme" hidden></div>
+        <div id="image-inspiration" class="atelier-theme" hidden></div>
 
       </section>
       <p role="status" id="status" aria-live="polite"></p>

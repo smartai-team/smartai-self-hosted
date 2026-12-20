@@ -49,6 +49,10 @@ Bookmark the **Open Chat** link. Setup uses `http://127.0.0.1:3780/chat` by defa
 > [!NOTE]
 > Self-hosting is free for personal and internal business use. You pay for your server and model usage. Your workspace stores history locally and sends relevant prompts and file contents to your AI provider.
 
+## Workspace views in this alpha
+
+Pin chats, browse agent details, organize tasks by project and reopen scheduled results in Automations. The history chart covers the latest 500 scheduled runs in the past 30 days recorded from this version onward. Imagine can save graph drafts and reuse an image with confirmation. [Workspace limits](packages/ui/README.md) explain which actions run locally and which require hosted services.
+
 ## Choose your client
 
 Use your web browser or [build the Mac, iPhone and iPad apps](clients/apple). Choose Cloud sign-in or **Open self-hosted workspace**. On your phone you’ll need the HTTPS address of your server. The Apple apps show the self-hosted web workspace in an isolated WebKit view.

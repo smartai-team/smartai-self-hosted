@@ -1,12 +1,12 @@
 {
   "name": "@smartai-team/workspace",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE.md",
   "scripts": {
     "build": "npm run build:core && node packages/ui/bundle.mjs",
-    "qualify:local": "npm run build && npm test && node qualification/browser-shell.mjs && node qualification/browser-operations.mjs && node qualification/browser-direct.mjs && node qualification/browser-memory.mjs && node qualification/browser-build.mjs",
+    "qualify:local": "npm run build && npm test && node qualification/browser-shell.mjs && node qualification/browser-collections.mjs && node qualification/browser-operations.mjs && node qualification/browser-direct.mjs && node qualification/browser-memory.mjs && node qualification/browser-build.mjs && node qualification/browser-agent-detail.mjs && node qualification/browser-factory-detail.mjs && node qualification/browser-imagine-parity.mjs && node qualification/browser-claude-desktop.mjs && node qualification/browser-chat-history.mjs && node qualification/browser-automation-history.mjs",
     "test": "node --import tsx --test packages/workspace/*/*.test.ts app/*.test.mjs qualification/init-env.test.mjs",
     "start": "node app/server.mjs",
     "build:core": "tsc -p tsconfig.json"
@@ -38,6 +38,7 @@
     "postcss": "^8.5.35",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "reactflow": "^11.11.4",
     "tailwindcss": "^3.4.19",
     "tsx": "4.23.15",
     "typescript": "5.9.3"

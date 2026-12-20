@@ -69,6 +69,9 @@ try {
   await page.goto(base);
   await page.locator("#prompt").waitFor();
   assert.equal(await page.locator("#setup").isVisible(), false);
+  await page.getByRole("button",{name:"Account menu for Owner"}).click();
+  await page.getByRole("menuitem", {name:"Settings",exact:true}).click();
+  await page.getByRole("button",{name:"Advanced",exact:true}).click();
   await page.getByRole("link", { name: "Work & automations" }).click();
   await page.locator("#name").fill("Review draft");
   await page.locator("#body").fill("Check the facts");

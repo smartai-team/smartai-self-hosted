@@ -1,5 +1,9 @@
+import "./factories/agentWizard"
+import "./chat"
+import {Skills} from "./skills"
+import { ConnectorBrandMark } from "./components/connectors/ConnectorBrandMark"
 import { DashboardHome, type Entry } from "./DashboardHome"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useRef, useEffect, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { UiButton, PillDropdownSelect } from "./components/ui"
 import * as Nav from "./components/navigation"
@@ -9,7 +13,7 @@ const root=document.documentElement
 const themeKey="mc.theme.v1"
 const sidebarKey="mc.desktopSidebar.expanded.v1"
 const path=location.pathname
-const active=path==="/" ? "/chat" : path
+const active=["/computer","/connectors"].includes(path)?"/context":["/workflows","/pulses"].includes(path)?"/automations":path==="/operations"?"/settings":path==="/" ? "/chat" : path.startsWith("/tasks/") ? "/tasks" : path
 type Mode = "system" | "light" | "dark"
 const os = matchMedia("(prefers-color-scheme: dark)")
 const readMode = (value: string | null): Mode => value === "dark" || value === "light" ? value : "system"
@@ -53,21 +57,69 @@ const pages=[
  ["Imagine","imagine",Nav.ImagineNavIcon],
  ["Artifacts","artifacts",Nav.ArtifactsNavIcon],
  ["Automations","automations",Nav.WorkflowsNavIcon],
- ["Workflows","workflows",Nav.WorkflowsNavIcon],
- ["Pulses","pulses",Pulse],
- ["Skills","skills",Nav.SkillsNavIcon],
- ["Connectors","connectors",Plug],
- ["Agent Computer","computer",Screen],
- ["Work & automations","operations",Nav.WorkflowsNavIcon],
- ["Settings","settings",Gear]
+ ["Context","context",Nav.ContextNavIcon],
+ ["Skills","skills",Nav.SkillsNavIcon]
 ] as const
 function Glyph({d}:{d:string}){return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>}
-function Pulse(){return <Glyph d="M2 12H7L10 4L14 20L17 12H22"/>}
-function Plug(){return <Glyph d="M8 3V8M16 3V8M5 8H19V11A7 7 0 0 1 5 11ZM12 18V22"/>}
-function Screen(){return <Glyph d="M3 4H21V17H3ZM12 17V21M7 21H17"/>}
-function Gear(){return <Glyph d="M2 7H9M15 7H22M2 17H5M11 17H22M9 7A3 3 0 1 0 15 7A3 3 0 1 0 9 7M5 17A3 3 0 1 0 11 17A3 3 0 1 0 5 17"/>}
+import {AccountRows,menuBox} from "./components/AccountRows"
+function Account({night,navClass}:{night:boolean,navClass:string}){
+ const [open,setOpen]=useState(false)
+ const wrapper=useRef<HTMLDivElement>(null)
+ const toggle=useRef<HTMLButtonElement>(null)
+ useEffect(()=>{
+  if(!open)return
+  const close=(e:Event)=>{if(!wrapper.current?.contains(e.target as Node))setOpen(false)}
+  document.addEventListener("pointerdown",close)
+  document.addEventListener("focusin",close)
+  wrapper.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
+  return ()=>{document.removeEventListener("pointerdown",close);document.removeEventListener("focusin",close)}
+ },[open])
+ return <div className="sat-account" ref={wrapper} onKeyDown={event=>{
+  if(open&&event.key==="Escape"){
+    event.stopPropagation();setOpen(false);toggle.current?.focus()
+  }
+  if(!["ArrowUp","ArrowDown","Home","End"].includes(event.key))return
+  event.preventDefault()
+  if(!open){setOpen(true);return}
+  const items=Array.from(wrapper.current!.querySelectorAll<HTMLElement>('[role^="menuitem"]'))
+  const i=items.indexOf(document.activeElement as HTMLElement)
+  items[event.key==="Home"?0:event.key==="End"?items.length-1:(i+(event.key==="ArrowDown"?1:-1)+items.length)%items.length]?.focus()
+ }}>
+ <button ref={toggle} className={navClass} title="Owner · Self-hosted" aria-label="Account menu for Owner" aria-haspopup="menu" aria-expanded={open} aria-current={active==="/settings"?"page":undefined} onClick={()=>setOpen(v=>!v)}>
+  <b aria-hidden="true">O</b><span>Owner</span>
+ </button>
+ {open&&<div className={menuBox} role="menu" aria-label="Account">
+  <div className="px-3 py-2 text-sm font-semibold">Owner<small>Self-hosted</small></div>
+  <AccountRows isDarkTheme={night} onToggleTheme={()=>chooseTheme(night?"light":"dark")}/>
+ </div>}
+ </div>
+}
 const factoryKey="sat.factories.sidebar"
+import {useRecords, fresh} from "./collections"
+import {TaskCreateModal} from "./tasks/TaskCreateModal"
+import {MC_CTA_PRIMARY_NAV_BLOCK_BASE} from "./lib/mcCtaClasses"
+import {PageTitleWithInfo} from "./skills/PageTitleWithInfo"
+
+function QuickTask({close}:{close:()=>void}){
+ const {data,...actions}=useRecords()
+ const [item]=useState(()=>({...fresh("task"),status:"open",priority:"p2",needsApproval:false,dueAt:null,projectId:null}))
+ if(!data) return <div role="status" className="sat-loading-task">{actions.error||"Loading…"}<button onClick={close}>Cancel</button></div>
+ return <TaskCreateModal {...actions} entries={data.entries} item={item} onClose={close} save={async draft=>{
+  const saved=await actions.save(draft)
+  if(saved) window.dispatchEvent(new Event("sat:task-saved"))
+  return saved
+ }}/>
+}
 function Navigation(){
+ const [creating,create]=useState(false)
+ const [saved,notify]=useState(false)
+ useEffect(()=>{
+  let timer:number
+  const receipt=()=>{notify(true);clearTimeout(timer);timer=window.setTimeout(()=>notify(false),4500)}
+  window.addEventListener("sat:task-saved",receipt)
+  return ()=>{clearTimeout(timer);window.removeEventListener("sat:task-saved",receipt)}
+ },[])
+ const newTask=()=>{setOpen(false);create(true)}
  const [factory,setFactory]=useState(localStorage.getItem(factoryKey)??"tasks")
  useEffect(()=>{
    const sync=()=>setFactory(localStorage.getItem(factoryKey)??"tasks")
@@ -76,37 +128,72 @@ function Navigation(){
  },[])
  const ordered=pages.filter(([,key])=>String(key)!=="factories")
  const item=pages.find(([,key])=>key==="factories")!
- if(factory!=="hidden")ordered.splice(ordered.findIndex(([,key])=>key===factory)+1,0,item)
+ if(factory!=="hidden"){
+ const index=ordered.findIndex(([,key])=>key===(["connectors","computer"].includes(factory)?"context":factory))
+ ordered.splice(index>=0||factory==="first"?index+1:4,0,item)
+ }
  const [expanded,setExpanded]=useState(localStorage.getItem(sidebarKey)!=="0")
  const [open,setOpen]=useState(false)
  const night = useSyncExternalStore(subscribe, () => root.dataset.theme === "dark")
- const navClass=Nav.sidebar(expanded,night,"")
+ const navClass=Nav.sidebar(expanded||open,night,"")
  useEffect(()=>{
   root.dataset.compact=String(!expanded);localStorage.setItem(sidebarKey,expanded?"1":"0")
  },[expanded])
  useEffect(()=>{const close=(e:KeyboardEvent)=>{if(e.key==="Escape")setOpen(false)}
  window.addEventListener("keydown",close); return ()=>window.removeEventListener("keydown",close)},[])
- const name=pages.find(([,key])=>active==="/"+key)?.[0]??"Smart AI Teams"
+ const name=path==="/computer"?"Agent Computer":active==="/settings"?"Settings":pages.find(([,key])=>active==="/"+key)?.[0]??"Smart AI Teams"
  document.title=name+" · Smart AI Teams"
+ const link=([label,key,Icon]:typeof pages[number])=>{
+   const current=active==="/"+key||(key==="factories"&&path==="/factory")
+   return <a href={key==="context"?"/context?tab=connectors":"/"+key} key={key} title={label} aria-current={current?"page":undefined} aria-label={label} className={navClass(current,"sidebar:/"+key)}>
+    <Icon/><span>{label}</span></a>
+ }
+ const split=ordered.findIndex(([,key])=>key==="context")
  return <>
- <div className="sat-mobile"><button aria-label="Open menu" aria-expanded={open} onClick={()=>setOpen(true)}><Glyph d="M3 6H21M3 12H21M3 18H21"/></button>{name}</div>
+ <div className="sat-mobile"><button aria-label="Open menu" aria-expanded={open} onClick={()=>setOpen(true)}><Glyph d="M3 6H21M3 12H21M3 18H21"/></button>{name}<button className="ml-auto" onClick={newTask} aria-label="New Task"><Glyph d="M5 12H19M12 5V19"/></button></div>
  {open&&<button className="sat-shade" aria-label="Close menu" onClick={()=>setOpen(false)}/>}
  <aside data-mc-sidebar="" className={open?"visible-nav":""}>
- <div className="sat-brand"><img src="/logo.png" alt="" width="36" height="36"/><strong>Smart AI Teams</strong>
- <button aria-label={expanded?"Collapse sidebar":"Expand sidebar"} onClick={()=>{if(matchMedia("(max-width:767px)").matches)setOpen(false);else setExpanded(!expanded)}}>
- <Glyph d="M3 4H21V20H3ZM9 4V20"/></button></div>
- <nav aria-label="Workspace">{ordered.map(([label,key,Icon],idx)=>{
- const current=active==="/"+key||(key==="factories"&&path==="/factory")
- return <div key={key}>{(idx===9||idx===15)&&<hr/>}<a href={"/"+key} title={label} aria-current={current?"page":undefined} aria-label={label} className={navClass(current,key)}>
- <Icon/><span>{label}</span></a></div>})}</nav>
- <div className="sat-user"><b>O</b><span>Owner<small>Self-hosted</small></span><button aria-label="Switch theme" title={night?"Switch to light mode":"Switch to dark mode"} onClick={()=>chooseTheme(night?"light":"dark")}><Glyph d="M20 14A9 9 0 0 1 10 3A9 9 0 1 0 20 14Z"/></button></div>
- </aside></>
+ <div className="sat-brand"><img src="/logo.png" alt="" width="36" height="36"/><strong>Smart AI Team</strong>
+ <button aria-label={open?"Close sidebar":expanded?"Collapse sidebar":"Expand sidebar"} onClick={()=>{if(open)setOpen(false);else setExpanded(!expanded)}}>
+ {expanded||open?<Nav.ChevronLeftIcon/>:<Nav.ChevronRightIcon/>}</button></div>
+ <nav aria-label="Workspace">{ordered.slice(0,split).map(link)}</nav>
+ <div className="sat-quick"><button type="button" aria-label="New Task" title="New Task" className={MC_CTA_PRIMARY_NAV_BLOCK_BASE+" w-full gap-2 px-4"} onClick={newTask}>＋<span>New Task</span></button></div>
+ <nav aria-label="Workspace tools">{ordered.slice(split).map(link)}</nav>
+ <Account key={String(open)} night={night} navClass={navClass(active==="/settings","sidebar:/profile")}/>
+ </aside>
+ {creating&&<QuickTask close={()=>create(false)}/>}
+ {saved&&<div role="status" className="sat-loading-task"><a href="/tasks">Task created · View tasks</a></div>}
+ </>
+
+}
+import {tabClass} from "./components/SettingsTabs"
+import {SettingsAdvancedCollapsible} from "./components/SettingsAdvancedCollapsible"
+function SettingsTabs(){
+ const current=()=>location.hash==="#advanced"?"advanced":"models"
+ const [tab,set]=useState(current)
+ useEffect(()=>{
+  const update=()=>set(current())
+  addEventListener("hashchange",update)
+  return ()=>removeEventListener("hashchange",update)
+ },[])
+ useEffect(()=>{
+  document.getElementById("model-panel")!.hidden=tab!=="models"
+  document.getElementById("appearance")!.hidden=tab!=="advanced"
+ },[tab])
+ return <><div className="flex flex-wrap items-center gap-2" role="group" aria-label="Settings">
+  {(["Models","Advanced"] as const).map(label=><button key={label} type="button" aria-pressed={tab===label.toLowerCase()} className={tabClass(tab===label.toLowerCase())} onClick={()=>{location.hash=label.toLowerCase()}}>{label}</button>)}
+ </div>
+ {tab==="models"&&<PageTitleWithInfo title="Models" info="Choose a model and runtime configured on this server."/>}</>
 }
 function Appearance(){
+ const [expanded,expand]=useState(true)
  const mode = useSyncExternalStore(subscribe, () => preference)
  const [palette,choose]=useState<string>(design.colorPresetId)
  const [font,type]=useState<string>(design.fontPresetId)
- return <section><h2>Appearance</h2>
+ return <section>
+ <PageTitleWithInfo title="Advanced" info="Customize workspace behavior, appearance and navigation."/>
+ <SettingsAdvancedCollapsible title="Customize" open={expanded} onToggle={()=>expand(!expanded)}>
+ <h2>Appearance</h2>
  <label>Theme
    <select aria-label="Theme" value={mode} onChange={e=>chooseTheme(readMode(e.target.value))}>
      <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
@@ -123,21 +210,31 @@ function Appearance(){
      <option value="hidden">Hidden</option><option value="first">First</option>
      {pages.filter(([,key])=>key!=="factories").map(([label,key])=><option key={key} value={key}>After {label}</option>)}
    </select>
- </label></section>
+ </label>
+ </SettingsAdvancedCollapsible>
+ <a className="sat-row" href="/operations">Work &amp; automations</a>
+ </section>
 }
 type Data={runs:{id:string,prompt:string,status:string,feature:string}[],entries:Entry[],activeDelegations:{id:string;name:string;role:string}[],dailyTokens:{day:string,tokens:number}[],schedules:unknown[],runtime:string}
 function Dashboard(){
+ const [generation,refresh]=useState(0)
+ useEffect(()=>{const update=()=>refresh(n=>n+1);addEventListener("sat:task-saved",update);return ()=>removeEventListener("sat:task-saved",update)},[])
  const [data,set]=useState<Data>()
  const [failed,fail]=useState(false)
- useEffect(()=>{Promise.all(["workspace","operations"].map(async key=>{
- const r=await fetch("/api/"+key);if(!r.ok)throw Error();return r.json()
- })).then(([workspace,operations])=>set({...workspace,...operations})).catch(()=>fail(true))},[])
+ useEffect(()=>{
+ const c=new AbortController()
+ fail(false)
+ Promise.all(["workspace","operations?dashboard=1"].map(async key=>{
+ const r=await fetch("/api/"+key,{signal:c.signal});if(!r.ok)throw Error();return r.json()
+ })).then(([workspace,operations])=>{if(!c.signal.aborted)set({...workspace,...operations})}).catch(()=>{if(!c.signal.aborted)fail(true)})
+ return ()=>c.abort()
+ },[generation])
  useEffect(()=>{
    if(!data?.activeDelegations.length)return
    const controller = new AbortController()
    const timer = setTimeout(async()=>{
      try {
-       const r=await fetch("/api/operations",{signal:controller.signal})
+       const r=await fetch("/api/operations?dashboard=1",{signal:controller.signal})
        if(!r.ok)throw Error()
        const next=await r.json()
        set(old=>old && {...old,...next})
@@ -148,84 +245,51 @@ function Dashboard(){
    return ()=>{clearTimeout(timer);controller.abort()}
  },[data])
  if(failed)return <p role="alert">Unable to load the workspace. Reload to try again.</p>
- if(!data||!data.runtime)return null
- return <><h1>Dashboard</h1><DashboardHome entries={data.entries} dailyTokens={data.dailyTokens} activeDelegations={data.activeDelegations}/>
+ if(!data)return <p role="status">Loading dashboard…</p>
+ return <><DashboardHome entries={data.entries} dailyTokens={data.dailyTokens} activeDelegations={data.activeDelegations}/>
  <details className="mt-6"><summary className="cursor-pointer font-semibold">Automations and recent runs</summary>
- <a className="sat-row" href="/automations">{data.schedules.length} active schedules</a>
+ <a className="sat-row" href="/automations?tab=scheduled-jobs">{data.schedules.length} active schedules</a>
  {data.runs.slice(0,8).map(r=><a key={r.id} className="sat-row" href={"/?run="+encodeURIComponent(r.id)}>{r.prompt}<small>{r.feature} · {r.status}</small></a>)}</details></>
 }
 function mount(id:string,content:React.ReactNode){const element=document.getElementById(id);if(element)createRoot(element).render(content)}
+import {AgentAvatar} from "./agents/AgentAvatar"
+import { Agents } from "./agents"
 mount("navigation",<Navigation/>)
-if(path==="/settings") mount("appearance",<Appearance/>)
-if(path==="/dashboard") mount("overview",<Dashboard/>)
-mount("run-button",<UiButton variant="primary" id="submit" type="submit">Run</UiButton>)
-
-import {DISPLAY_COLUMNS,taskColumnAccentClassName} from "./lib/taskBoardDisplayColumns"
-type Task={id:string,revision:number,kind:"task",name:string,body:string,status:string,completedAt?:string}
-function localStatus(key:string){return key==="to_do"?"open":key==="in_progress"?"doing":key}
-function Tasks(){
- const [items,setItems]=useState<Task[]>([])
- const [error,setError]=useState("")
- const [busy,setBusy]=useState(false)
- const [query,setQuery]=useState("")
- const [epoch,refresh]=useState(0)
- useEffect(()=>{
-  const changed=()=>refresh(n=>n+1)
-  window.addEventListener("sat:refresh-tasks",changed)
-  const ctrl=new AbortController()
-  fetch("/api/operations",{signal:ctrl.signal}).then(async res=>{
-    if(!res.ok)throw Error()
-    const data=await res.json()
-    if(!ctrl.signal.aborted){
-      const rows=data.entries.filter((e:Task)=>e.kind==="task")
-      setItems(rows)
-      const params=new URLSearchParams(location.search)
-      const target=rows.find((t:Task)=>t.id===params.get("task"))
-      if(target||params.get("new")==="1"){
-        history.replaceState(null,"","/tasks")
-        edit(target??{})
-      }
-    }
-  }).catch(()=>{if(!ctrl.signal.aborted)setError("Couldn't load tasks. Reload the workspace.")})
-  return ()=>{ctrl.abort();window.removeEventListener("sat:refresh-tasks",changed)}
- },[epoch])
- function edit(detail:Partial<Task>){window.dispatchEvent(new CustomEvent("sat:task-form",{detail}))}
- async function update(task:Task,status?:string){
-  if(busy||task.status===status)return
-  if(!status&&!await ask("Delete "+task.name+"?"))return
-  setBusy(true);setError("")
-  try{
-   const {id,revision,completedAt,...value}=task
-   const res=await fetch("/api/operations/"+(status?"save":"delete"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,revision,value:status?{...value,status}:undefined})})
-   if(!res.ok)throw Error()
-  }catch{setError("Could not confirm the change. Check the current task before retrying.")}
-  finally{refresh(n=>n+1);setBusy(false)}
- }
- return <>
- <div className="task-tools"><input aria-label="Search tasks" placeholder="Search tasks" value={query} onChange={e=>setQuery(e.target.value)}/>
- <UiButton variant="primary" onClick={()=>edit({})}>New task</UiButton></div>
- {error&&<p role="alert">{error}</p>}
- <div className="task-columns">{DISPLAY_COLUMNS.map(column=>{
-   const status=localStatus(column.displayKey)
-   const filtered=items.filter(t=>t.status===status&&[t.name,t.body].join(" ").toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-   return <section key={status} aria-label={column.label} onDragOver={e=>e.preventDefault()} onDrop={e=>{
-    e.preventDefault();const task=items.find(t=>t.id===e.dataTransfer.getData("application/x-sat-task"))
-    if(task)void update(task,status)
-   }}>
-    <h2><span className={taskColumnAccentClassName(column.displayKey)}/>{column.label} <small>{filtered.length}</small></h2>
-    {filtered.map(task=><article key={task.id} draggable={!busy} onDragStart={e=>e.dataTransfer.setData("application/x-sat-task",task.id)}>
-      <h3>{task.name}</h3>{task.body&&<p>{task.body}</p>}
-      <PillDropdownSelect placement="auto" keyboardNavigation aria-label={"Move "+task.name} value={status} size="sm" disabled={busy}
-        options={DISPLAY_COLUMNS.map(c=>({value:localStatus(c.displayKey),label:c.label}))} onChange={v=>void update(task,v)}/>
-      <div className="task-tools"><UiButton size="sm" onClick={()=>edit(task)}>Edit</UiButton>
-      <UiButton size="sm" onClick={()=>void update(task)}>Delete</UiButton></div>
-    </article>)}
-    <button className="add-task" onClick={()=>edit({status})}>＋ Add task</button>
-   </section>
- })}</div>
- </>
+if(path==="/skills") mount("skill-view",<Skills/>)
+if (path==="/agents") mount("agent-view",<Agents/>)
+import {EmptyChat} from "./components/CollectionViews"
+if(active==="/chat")mount("chat-intro",<EmptyChat onStart={()=>{
+ const prompt=document.querySelector<HTMLTextAreaElement>("#prompt")!
+ if(!prompt.value)prompt.value="Give me a quick tour of what you can do"
+ prompt.focus()
+ prompt.scrollIntoView({block:"center"})
+}}/>)
+import { Automations, createDraft } from "./automations"
+import {LocalRunHistory} from "./automations/LocalRunHistory"
+import { AutomationHeader } from "./automations/AutomationHeader"
+if (active === "/automations") {
+ const requested = path === "/automations" ? new URLSearchParams(location.search).get("tab") : path.slice(1)
+ const tab = requested === "workflows" || requested === "scheduled-jobs" ? requested : "pulses"
+ mount("automation-header", <AutomationHeader tab={tab} onCreate={() => createDraft()}/>)
+ mount("recent-automation-runs",<LocalRunHistory tab={tab}/>)
+ mount("workflow-intro", <Automations tab={tab}/>)
 }
-if(path==="/tasks")mount("board",<Tasks/>)
+import {LocalProviders} from "./context/LocalProviders"
+if(path==="/settings"){
+ mount("provider-directory",<LocalProviders/>)
+ document.getElementById("setup-title")?.classList.add("sat-runtime-heading")
+ mount("settings-tabs",<SettingsTabs/>)
+ mount("appearance",<Appearance/>)
+}
+if(path==="/dashboard") mount("overview",<Dashboard/>)
+import {SendIcon} from "./chat/CloudComposer"
+mount("run-button",<UiButton variant="primary" id="submit" type="submit" title={active==="/chat"?"Send message":undefined}>
+ {active==="/chat"?<><SendIcon/><span className="sr-only">Send</span></>:active==="/imagine"?"Generate":active==="/build"?"Build":"Run"}
+</UiButton>)
+
+import {Collection,FactoryOverview} from "./collections"
+mount("collection",<Collection/>)
+if (path==="/factories") mount("factory-overview",<FactoryOverview/>)
 
 // WKWebView does not present window.confirm without a native delegate.
 function ask(message:string):Promise<boolean>{
@@ -287,7 +351,7 @@ function StepEditor(){
  return <div className="sf-flow-scroll">
   <ol className="sf-runtime-flow" aria-label="Steps">{steps.map((s,i)=><li key={i} data-active={i===active}>
   <button className="sf-flow-node" type="button" aria-pressed={i===active} onClick={()=>select(i)}>
-   <span className="sf-flow-node-icon">{i+1}</span><strong>{s.name||"Name this step"}</strong>
+   <span className="sf-flow-node-icon">{s.agent ? <AgentAvatar agentId={s.agent} size="sm"/> : i+1}</span><strong>{s.name||"Name this step"}</strong>
    <small>{s.agent?"@"+s.agent:"Assign a role"}</small>
   </button>{i<steps.length-1&&<span className="sf-flow-arrow">→</span>}</li>)}</ol>
   <div className="step-tools">
@@ -319,6 +383,22 @@ function StepEditor(){
 }
 if(["/factories","/workflows","/automations","/operations"].includes(path)) mount("steps",<StepEditor/>)
 
+import {Files} from "./context/Files"
+import {Dialog} from "./collections"
+import {connectorLabels} from "./lib/connectorDisplay"
+
+const contextTab=path==="/computer"?"computer":new URLSearchParams(location.search).get("tab")==="files"?"files":"connectors"
+function ContextHeader(){
+ return <><div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+  <PageTitleWithInfo title="Context" info="Use your local files and approved connectors. Your AI provider receives the data returned by a connector when you run it."/>
+  {contextTab==="connectors"&&<UiButton onClick={()=>document.getElementById("new-entry")?.click()}>＋ New connector</UiButton>}
+ </div><div className="sat-context-tabs flex flex-wrap items-center gap-2">
+ {(["connectors","files","computer"] as const).map((key,i)=>
+  <a key={key} className={tabClass(contextTab===key)} aria-current={key===contextTab?"page":undefined}
+    href={key==="computer"?"/computer":"/context?tab="+key}>{["Connectors","Files","Agent Computer"][i]}</a>)}
+ </div></>
+}
+
 type Integration={id:string,title:string,category:string,status:"configured"|"connected"|"authorize"|"setup"}
 function Connectors(){
  const [list,setList]=useState<Integration[]>([])
@@ -336,22 +416,60 @@ function Connectors(){
     else location.assign((await r.json()).url)
    }catch{report("Open Connectors in your browser at the configured HTTPS address and try again.");setBusy(false)}
  }
- const matches=list.filter(c=>(c.title+" "+c.category+" "+c.id).toLowerCase().includes(term.toLowerCase())).sort((a,b)=>Number(a.status==="setup")-Number(b.status==="setup")||a.title.localeCompare(b.title))
- return <section>
- <p>Manage OAuth in a web browser. Only configured read endpoints can run. Your AI provider receives the returned data.</p>
- <input type="search" aria-label="Search connectors" placeholder="Find a connector" value={term} onChange={e=>search(e.target.value)}/>
+ const [category,filter]=useState("")
+ const [sort,order]=useState("asc")
+ const [filters,expand]=useState(false)
+ const [connected,restrict]=useState(false)
+ const [setup,configure]=useState<Integration|null>(null)
+ const matches=list.filter(c=>(!category||category===c.category)&&
+  (!connected||["connected","configured"].includes(c.status))&&
+  [c.title,c.category,c.id,connectorLabels[c.id]].join(" ").toLowerCase().includes(term.trim().toLowerCase())
+ ).sort((a,b)=>(sort==="asc"?1:-1)*a.title.localeCompare(b.title))
+ return <div>
+ <div className="sat-catalog-search">
+  <input type="search" aria-label="Search connectors" placeholder="Search connectors, categories, or capabilities…" value={term} onChange={e=>search(e.target.value)}/>
+  <PillDropdownSelect placement="auto" keyboardNavigation aria-label="Sort connectors" value={sort} onChange={order}
+    options={[{value:"asc",label:"Name A to Z"},{value:"desc",label:"Name Z to A"}]}/>
+  <button type="button" aria-expanded={filters} className={tabClass(filters||!!category)} onClick={()=>expand(!filters)}>Filter{category?" · "+category:""}</button>
+  <button type="button" aria-pressed={connected} className={tabClass(connected)} onClick={()=>restrict(!connected)}>Connected Only</button>
+  {filters&&<PillDropdownSelect placement="auto" keyboardNavigation aria-label="Connector category" value={category||"*"} onChange={v=>filter(v==="*"?"":v)}
+   options={[{value:"*",label:"All categories"},...Array.from(new Set(list.map(c=>c.category))).sort().map(value=>({value,label:value}))]}/>}
+ </div>
+ <small role="status">Showing {matches.length} of {list.length} catalog entries.</small>
+ {setup&&<Dialog title={"Set up "+setup.title} onClose={()=>configure(null)}>
+  <p>Ask your server administrator to add an approved HTTPS read endpoint for <code>{setup.id}</code> to the file mounted at <code>SAT_CONNECTORS_FILE</code>.</p>
+  <p>Keep credentials on the server. When you run this connector, the selected AI provider receives the response.</p>
+  <UiButton onClick={()=>configure(null)}>Done</UiButton>
+ </Dialog>}
  {error&&<p role="alert">{error}</p>}
- <div className="connection-list">{matches.map(row=><div key={row.id}>
-  <span>{row.title}<small>{row.category} · {row.id}</small></span>
-  {row.status==="authorize"?<UiButton disabled={busy} onClick={()=>link(row.id)}>Connect</UiButton>:row.status==="setup"?<small>Server setup required</small>:<>
-   <UiButton onClick={()=>{
-    const name=document.getElementById("name") as HTMLInputElement
-    if(name.disabled||document.getElementById("kind")?.hasAttribute("disabled")){report("Finish the current edit first.");return}
-    name.value=row.title;(document.getElementById("slug") as HTMLInputElement).value=row.id;name.focus()
-   }}>Use</UiButton>
-   {row.status==="connected"&&<UiButton disabled={busy} onClick={()=>link(row.id,true)}>Disconnect</UiButton>}
-  </>}
- </div>)}</div>
- <small>{matches.length} of {list.length} catalog entries</small></section>
+ <div className="sat-connector-grid grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">{matches.map(row=>
+ <section className="min-w-0 rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all duration-150" key={row.id} id={"sat-connector-card-"+row.id}>
+  <div className="flex items-start justify-between gap-3">
+   <div className="flex min-w-0 items-center gap-3">
+    <ConnectorBrandMark connectorId={row.id} glyph={row.title}/>
+    <div className="min-w-0">
+     <div className="truncate text-lg font-semibold" title={row.title}>{row.title}</div>
+     <div className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] opacity-70" title={row.category}>{connectorLabels[row.id]||row.category}</div>
+    </div>
+   </div>
+  </div>
+  <p>{row.status==="setup"?"Set up read access to "+row.title+" for your agents.":row.status==="authorize"?"Authorize your account to read from "+row.title+".":"Read data from your configured "+row.title+" endpoint."}</p>
+  <div className="flex items-center gap-2 flex-wrap">
+   {row.status==="authorize"?<UiButton disabled={busy} onClick={()=>link(row.id)}>Connect</UiButton>:row.status==="setup"?<button className={MC_CTA_PRIMARY_NAV_BLOCK_BASE+" sat-configure"} onClick={()=>configure(row)}>Set up {row.title}</button>:<>
+    <UiButton onClick={()=>{
+     const name=document.getElementById("name") as HTMLInputElement
+     if(name.disabled||document.getElementById("kind")?.hasAttribute("disabled")){report("Finish the current edit first.");return}
+     document.getElementById("new-entry")?.click();name.value=row.title;(document.getElementById("slug") as HTMLInputElement).value=row.id;name.focus()
+    }}>Use</UiButton>
+    {row.status==="connected"&&<UiButton disabled={busy} onClick={()=>link(row.id,true)}>Disconnect</UiButton>}
+   </>}
+  </div>
+ </section>)}</div>
+ {!matches.length&&!!list.length&&<p>No matching connectors.</p>}
+ </div>
 }
-if(path==="/connectors")mount("catalog",<Connectors/>)
+if(path==="/computer")mount("context-head",<ContextHeader/>)
+else if(active==="/context"){
+ document.getElementById("catalog")!.dataset.tab=contextTab
+ mount("catalog",<><ContextHeader/>{contextTab==="files"?<Files/>:<Connectors/>}</>)
+}

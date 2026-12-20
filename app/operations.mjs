@@ -13,9 +13,21 @@ export function assignedModels(def) {
   if(def?.kind==="workflow"||def?.kind==="factory")return def.steps.map(s=>s.agentModel);
   return [];
 }
+const member = z.string().uuid().or(z.literal("main"));
+const assignee = member.or(z.literal("owner"));
+const links = (schema, min = 0) => z.array(schema).min(min).max(64)
+  .refine(ids => new Set(ids).size === ids.length, "Duplicate link");
 export const operationSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("task"),
+    projectId: z.string().uuid().nullable().optional(),
+    factoryId: z.string().uuid().nullable().optional(),
+    assignee: assignee.nullable().optional(),
+    assigneeIds: links(assignee).optional(),
+    factoryIds: links(z.string().uuid()).optional(),
+    priority: z.enum(["p0","p1","p2","p3"]).optional(),
+    storyPoints: z.union([1,2,3,5,8,13,21].map(n=>z.literal(n))).nullable().optional(),
+    needsApproval: z.boolean().optional(),
     dueAt: z.string().datetime().nullable().optional(),
     name,
     body: z.string().max(6000),
@@ -26,6 +38,21 @@ export const operationSchema = z.discriminatedUnion("kind", [
     name,
     body: z.string().max(24000),
     published: z.boolean(),
+    favorite: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("team"),
+    name,
+    body: z.string().max(6000),
+    memberIds: links(member, 1),
+    lead: member.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("project"),
+    color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+    name,
+    body: z.string().max(6000),
   }),
   z.strictObject({
     kind: z.literal("workflow"),
@@ -34,6 +61,7 @@ export const operationSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("factory"),
+    objective: z.string().trim().max(500).optional(),
     name,
     steps: z.array(step).min(1).max(8),
   }),
@@ -51,6 +79,8 @@ export const operationSchema = z.discriminatedUnion("kind", [
 
 export function workspaceOperations(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS scheduled_runs(run TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS scheduled_time ON scheduled_runs(at);
     CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY, operation TEXT NOT NULL, brief TEXT NOT NULL, minutes INTEGER NOT NULL, next INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS handoffs(run TEXT NOT NULL, position INTEGER NOT NULL, agent TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(run,position));`);
   const unpack = (row) =>
@@ -66,7 +96,31 @@ export function workspaceOperations(db) {
     const value = operationSchema.parse(input);
     const old = get(id);
     if (old && old.kind !== value.kind) throw Error("KIND_CHANGED");
+    // Older clients and chat tools send only their editable fields.
+    const preserve = (fields) => {
+      for (const field of fields) {
+        if (value[field] === undefined && old?.[field] !== undefined) value[field] = old[field];
+      }
+    };
+    if (value.kind === "project") preserve(["color"]);
+    if (value.kind === "artifact") preserve(["favorite", "archived"]);
+    if (value.kind === "factory") preserve(["objective"]);
+    const validMember = id => id === "main" || get(id)?.kind === "delegation";
+    if (value.kind === "team") {
+      if (!value.memberIds.every(validMember) || (value.lead && !value.memberIds.includes(value.lead)))
+        throw Error("LINK_CHANGED");
+    }
     if (value.kind === "task") {
+      preserve(["projectId","factoryId","assignee","priority","storyPoints","needsApproval"]);
+      // Keep legacy clients' primary links in sync without losing other members on a status update.
+      for (const [primary, list] of [["factoryId","factoryIds"],["assignee","assigneeIds"]]) {
+        if (value[list]) value[primary] = value[list][0] ?? null;
+        else if (old?.[list] && old[primary] === value[primary]) value[list] = old[list];
+        const ids = value[list] ?? (value[primary] ? [value[primary]] : []);
+        if (!ids.every(link => primary === "assignee" ? link === "owner" || validMember(link) : get(link)?.kind === "factory"))
+          throw Error("LINK_CHANGED");
+      }
+      if (value.projectId && get(value.projectId)?.kind !== "project") throw Error("LINK_CHANGED");
       if (value.dueAt === undefined && old?.dueAt) value.dueAt = old.dueAt;
       if (value.status === "done") {
         value.completedAt = old?.status === "done" ? old.completedAt : new Date().toISOString();
@@ -93,6 +147,14 @@ export function workspaceOperations(db) {
   function remove(id, revision) {
     db.exec("BEGIN IMMEDIATE");
     try {
+      const field = {project:"projectId", factory:"factoryId", delegation:"assignee"}[get(id)?.kind];
+      if (field === "assignee" && db.prepare(`SELECT 1 FROM operations o, json_each(o.value,'$.memberIds') m
+        WHERE json_extract(o.value,'$.kind')='team' AND m.value=? LIMIT 1`).get(id))
+        throw Error("UNLINK_TEAMS_FIRST");
+      if (field && db.prepare(`SELECT 1 FROM operations o WHERE json_extract(o.value, '$.kind')='task' AND
+        (json_extract(o.value, ?) = ? OR EXISTS (SELECT 1 FROM json_each(o.value, ?) WHERE value=?)) LIMIT 1`)
+        .get("$."+field,id,field === "assignee" ? "$.assigneeIds" : "$.factoryIds",id))
+        throw Error("UNLINK_TASKS_FIRST");
       if (
         !db
           .prepare("DELETE FROM operations WHERE id=? AND revision=?")
@@ -107,7 +169,7 @@ export function workspaceOperations(db) {
     }
   }
   const runnable = (entry) =>
-    entry && !["task", "artifact"].includes(entry.kind);
+    entry && !["task", "artifact", "project", "team"].includes(entry.kind);
   function schedule(id, operation, brief, minutes, now = Date.now()) {
     if (!runnable(get(operation))) throw Error("OPERATION_UNAVAILABLE");
     if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 525600)
@@ -136,6 +198,7 @@ export function workspaceOperations(db) {
       if (!runnable(def)) throw Error("OPERATION_UNAVAILABLE");
       const { run } = admit(randomUUID(), def.kind, timer.brief, def);
       if (!run) throw Error("SELECT_RUNTIME_FIRST");
+      db.prepare("INSERT INTO scheduled_runs(run,at) VALUES(?,?)").run(run.id,now);
       // Record admission and advance the timer atomically. Missed intervals coalesce.
       db.prepare("UPDATE timers SET next=? WHERE id=?").run(
         now + timer.minutes * 60000,
@@ -148,7 +211,12 @@ export function workspaceOperations(db) {
       throw e;
     }
   }
-  return { get, list, save, remove, schedule, runnable, tick };
+  function history(now=Date.now()){
+    return db.prepare(`SELECT r.id, r.feature, r.status, s.at, json_extract(r.operation,'$.name') AS name
+      FROM scheduled_runs s JOIN runs r ON r.id=s.run
+      WHERE s.at>=? ORDER BY s.at DESC LIMIT 501`).all(now-30*86400000);
+  }
+  return { get, list, save, remove, schedule, runnable, tick, history };
 }
 
 export async function runOperation(workspace, run, turn, root, env, signal) {

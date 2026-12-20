@@ -108,6 +108,7 @@ try {
   await theme(owner, "dark");
   assert.equal(new URL(owner.url()).hash, "");
   await owner.goto(origin+"/settings");
+  await owner.getByRole("button",{name:"Advanced",exact:true}).click();
   const pref = owner.getByLabel("Theme",{exact:true});
   await pref.waitFor();
   assert.equal(await pref.inputValue(), "dark");

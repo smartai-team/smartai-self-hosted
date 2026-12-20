@@ -1,0 +1,62 @@
+.sat-agent-screen :is(#entry-modal, #agent-run) h2 {
+  font-family: var(--mc-font-title);
+  font-size: 1.75rem;
+  margin-bottom: .75rem;
+}
+.sat-agent-screen :is(#work-context, #agent-run-summary, #agent-choice small) {
+  display: block;
+  color: var(--atelier-text-muted);
+  margin-block: .5rem;
+  font-size: .875rem;
+}
+.sat-agent-screen #editor label {
+  display: block;
+  margin-top: 1rem;
+  font-size: .9rem;
+  font-weight: 600;
+}
+.sat-agent-screen :is(#editor, #agent-run) :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  background: var(--atelier-field-bg);
+  color: var(--atelier-text);
+  font-size: 1rem;
+  font-weight: 400;
+  padding: .75rem 1rem;
+  border-radius: .75rem;
+  margin-top: .375rem;
+}
+.sat-agent-screen :is(#editor, #agent-run) :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--atelier-primary);
+}
+main.sat-agent-screen :is(#cancel,#agent-run-close), .sat-agent-screen #timers button {
+  background: var(--atelier-surface-muted);
+  color: var(--atelier-text);
+  font-size: .9rem;
+  padding: .625rem 1rem;
+  border-radius: 999px;
+}
+.sat-agent-screen h2:has(+#timers) {
+  margin-top: 2rem;
+  font-size: 1.25rem;
+}
+.sat-agent-screen #timers p {
+  margin-top: .75rem;
+  font-size: .9rem;
+}
+#agent-view { container-type: inline-size; }
+.agents-page .atelier-segment { flex-wrap: wrap; }
+.agents-page .teams-empty-enter-1 { min-height: 0; }
+.agents-page .teams-float-d span { white-space: nowrap; min-width: 2rem; }
+@container (max-width: 560px) {
+  .agents-page .sat-agent-grid { grid-template-columns: 1fr; }
+  .agents-page section .flex:has(>label input[type=search]) { flex-direction: column; align-items: stretch; }
+  .agents-page .atelier-segment-btn { padding-inline: .5rem; }
+  .agents-page [aria-label="Org chart canvas"] { height: min(56vh, 25rem); }
+}
+@container (max-width: 320px) {
+  .agents-page [role=tab] { padding-inline: .625rem; }
+  .agents-page .atelier-segment-btn { padding-inline: .4rem; }
+}
+.agents-page .teams-float-d + div { width: auto; white-space: nowrap; top: 0; }
+.agents-page .teams-empty-enter-1 span { font-size: .675rem; }

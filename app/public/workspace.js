@@ -3,7 +3,25 @@ import { showBuild } from "./build.js";
 const $ = (id) => document.getElementById(id);
 const memory=setupMemory(api);
 let state;
-let showHistory = false;
+const imagineTabs={composer:"composer-tab",generations:"history-tab",graph:"graph-tab",assets:"assets-tab"};
+function readImagineTab(){
+  const tab=new URLSearchParams(location.search).get("tab");
+  return Object.hasOwn(imagineTabs,tab)?tab:"composer";
+}
+let surface=readImagineTab();
+let initialRunId;
+function selectSurface(next,runId){
+  if(!state)return;
+  const url=new URL(location.href);
+  if(next==="composer")url.searchParams.delete("tab");
+  else url.searchParams.set("tab",next);
+  if(url.href!==location.href)history.pushState(null,"",url);
+  surface=next;
+  initialRunId=runId;
+  showRuns();
+}
+let providerReady = false;
+let previewOnly = false;
 let monitoring;
 let displayRequest = 0;
 let restartChoice;
@@ -19,6 +37,8 @@ const descriptions = {
   lightweight: "Uses the provider you choose. No agent gateway needed.",
 };
 async function api(path, body) {
+  // A disconnected workspace may browse its local history and start sign-in.
+  if (previewOnly && body && path !== "/api/plan/begin") throw Error("Connect your plan and choose a model first.");
   const res = await fetch(
     path,
     body
@@ -93,7 +113,7 @@ function listRestarts() {
 }
 $("keep-running").onclick = () => $("restart-dialog").close();
 $("confirm-restart").onclick = async () => {
-  if (!restartChoice) return;
+  if (!providerReady || !restartChoice) return;
   const choice = restartChoice;
   restartChoice = null;
   $("restart-dialog").close();
@@ -110,9 +130,28 @@ $("confirm-restart").onclick = async () => {
     await load();
   }
 };
+// Carry only a local recipient or the fixed demo through setup in this tab.
+const resumeKey="sat.setup.chat.v1";
+function chatDestination(query){
+  if(query.has("agent")){
+    const id=query.get("agent");
+    return "/chat?agent="+(/^[0-9a-f-]{36}$/i.test(id)?id:"unavailable");
+  }
+  return query.get("demo")==="artifact"?"/chat?demo=artifact":"";
+}
+const query=new URLSearchParams(location.search);
+let nextChat=location.pathname==="/chat"?chatDestination(query):"";
+if(location.pathname==="/settings" && query.has("plan")){
+  nextChat=chatDestination(new URLSearchParams(sessionStorage.getItem(resumeKey)||""));
+  sessionStorage.removeItem(resumeKey);
+}
 $("connect-plan").onclick=async event=>{
   event.target.disabled=true;
-  try { location.assign((await api("/api/plan/begin",{})).url); }
+  try {
+    sessionStorage.removeItem(resumeKey);
+    if(nextChat)sessionStorage.setItem(resumeKey,nextChat.split("?")[1]);
+    location.assign((await api("/api/plan/begin",{})).url);
+  }
   catch(error){ report(error); event.target.disabled=false; }
 };
 $("disconnect-plan").onclick=async event=>{
@@ -127,13 +166,40 @@ $("disconnect-plan").onclick=async event=>{
 };
 $("plan-ok").onclick=()=>$("plan-welcome").close();
 async function load() {
-  state = await api(["build","imagine"].includes(route) ? "/api/workspace?feature="+route : "/api/workspace");
-  listRestarts();
-  const setup = !state.runtime || ((state.plan||state.runtime==="lightweight")&&!state.direct.models.some(m=>m.id===state.modelId&&m.configured)) || location.pathname === "/settings";
-  $("setup").hidden = !setup;
-  $("workspace").hidden = setup || route === "dashboard";
+  state = await api(["build","imagine"].includes(route) ? "/api/workspace?feature="+route :
+    route==="settings"?"/api/workspace?directory=1":"/api/workspace");
+  providerReady = Boolean(state.runtime) && (!state.plan || state.plan.connected === true) &&
+    ((!state.plan && state.runtime!=="lightweight") || state.direct.models.some(m=>m.id===state.modelId && m.configured));
+  previewOnly = Boolean(state.plan && !state.plan.connected && ["","chat","build","imagine"].includes(route));
+  if (location.pathname === "/settings") {
+    const directory = $("provider-directory");
+    directory.providers = {
+      claudeDesktop: state.claudeDesktop===true,
+      subscription: state.plan ? { connected: !!state.plan.connected } : null,
+      planModels: state.plan ? state.direct.models.map(({id})=>id) : [],
+      models: state.providerDirectory ?? state.direct.models,
+    };
+    directory.dispatchEvent(new Event("providers"));
+  }
+  const setup = !providerReady || location.pathname === "/settings";
+  if (providerReady) listRestarts();
+  else {
+    $("restart-panel").hidden=true;
+    restartChoice=undefined;
+    $("restart-dialog").close();
+  }
+  $("model-panel").classList.toggle("sat-connect-banner",previewOnly);
+  $("workspace").classList.toggle("sat-preview-only",previewOnly);
+  const missingImageKey=route==="imagine"&&!state.imageProviderReady;
+  $("run-button").disabled=!providerReady||missingImageKey;
+  $("image-setup").hidden=!missingImageKey;
+  $("image-cost").hidden=route!=="imagine"||missingImageKey;
+  $("prompt").readOnly=previewOnly;
+  $("detail").inert=previewOnly && route!=="imagine";
+  $("setup").hidden = !setup || route==="dashboard";
+  $("workspace").hidden = (setup && !previewOnly) || route === "dashboard";
   $("plan-badge").hidden=!state.plan?.connected;
-  if (!setup && route === "dashboard") return;
+  if (route === "dashboard") return;
   if(state.plan && setup) {
     const connected=state.plan.connected;
     const outcome=new URLSearchParams(location.search).get("plan");
@@ -147,10 +213,24 @@ async function load() {
       "Using ChatGPT plan. Eligible requests, including scheduled runs, use your plan or credits.":
       "Sign in to use your ChatGPT plan or credits. Then choose a runtime and model.";
     if(outcome==="failed") $("status").textContent="Connection failed. Check plan access and sign in again with the original account.";
-    if(!connected)return;
+    if(!connected){
+      if(previewOnly){
+        $("setup-title").textContent="Connect your ChatGPT plan";
+        $("plan-notice").textContent="Sign in and choose a model to start. You can preview this page now.";
+        for(const id of ["active","agent-target","agent-notice","memory-panel","project-browser","action-permission","project-permission","demo-guidance"]) $(id).hidden=true;
+        $("allow-actions").checked=$("allow-project").checked=false;
+        showRuns();
+      }
+      return;
+    }
     if(outcome==="welcome") $("plan-welcome").showModal();
   }
   if (setup) {
+    if(route==="imagine"&&!state.plan){
+      $("workspace").hidden=false;
+      $("prompt").readOnly=true;
+      showRuns();
+    }
     $("setup-title").textContent = state.plan ? "ChatGPT plan" : state.runtime
       ? "Runtime settings"
       : "Choose your runtime";
@@ -194,40 +274,115 @@ async function load() {
   $("active").textContent = state.plan ? runtimeName(state.runtime)+" · "+state.modelId : state.runtime==="lightweight" ? state.modelId||state.direct.initial : runtimeName(state.runtime);
   showRuns();
 }
+function showHistoryPanel(){
+  if(route!=="chat"||!window.satHistory)return;
+  $("chat-history").hidden=$("workspace").hidden;
+  if($("chat-history").hidden)return;
+  window.satHistory({
+    api,open:openSavedRun,active:new URLSearchParams(location.search).get("run"),
+    readOnly:previewOnly, version:JSON.stringify(state.runs.map(r=>[r.id,r.status])),
+  });
+}
+function openSavedRun(id) {
+  history.pushState(null, "", location.pathname+"?run="+id);
+  show(id).catch(report);
+}
+let selectedReference;
+function offerImageReferences(assets=[]){
+  selectedReference=undefined;
+  const choices=$("reference-choices");
+  choices.replaceChildren();
+  $("image-references").hidden=!assets.length;
+  if(!assets.length)return;
+  function option(title,reference,url){
+    const button=document.createElement("button");
+    button.type="button";
+    button.title=title;
+    button.setAttribute("aria-label",title);
+    button.setAttribute("aria-pressed",String(!reference));
+    if(url){
+      const image=document.createElement("img");
+      image.alt="";
+      image.loading="lazy";
+      image.src=url;
+      button.append(image);
+      button.disabled=true;
+      image.onload=()=>{button.disabled=false};
+    }else button.textContent=title;
+    button.onclick=()=>{
+      selectedReference=reference&&{title,reference};
+      for(const item of choices.children)item.setAttribute("aria-pressed",String(item===button));
+      $("reference-status").textContent=reference
+        ? title+" · Generate will ask before sending this still and your prompt to OpenAI."
+        : "Text only. Choose one PNG, JPEG or WebP still to use as a reference.";
+    };
+    choices.append(button);
+  }
+  option("Text only");
+  for(const asset of assets)asset.urls.forEach((url,index)=>{
+    const title=asset.name+" · "+(index+1);
+    option(title,{asset:asset.id,id:url.split("/").pop(),revision:asset.revision},url);
+  });
+  choices.firstElementChild.click();
+}
+async function reviewImagePrompt(prompt,assets=[]){
+  const field=$("prompt");
+  const before=field.value;
+  if((before||selectedReference) && !await window.satConfirm("Replace the current draft with this prompt?"))return;
+  if (before!==field.value) return;
+  offerImageReferences(assets);
+  field.value=prompt;
+  selectSurface("composer");
+  field.focus();
+  field.scrollIntoView({block:"center"});
+}
 function showRuns() {
+  $("chat-intro").hidden=!!$("agent-picker").value||route!=="chat"||state.runs.some(r=>r.feature==="chat")||!!$("prompt").value||!!location.search;
+  $("build-intro").hidden=route!=="build"||state.runs.some(r=>r.feature==="build")||!!$("prompt").value||!!location.search;
+  if(previewOnly && !location.search && !$("prompt").value) {
+    $("chat-intro").hidden=!["","chat"].includes(route);
+    $("build-intro").hidden=route!=="build";
+  }
+  $("runs").dataset.page=route;
   if (route === "imagine") {
     $("imagine-tabs").hidden = false;
-    $("composer-tab").setAttribute("aria-pressed",String(!showHistory));
-    $("history-tab").setAttribute("aria-pressed",String(showHistory));
+    const editing=surface==="graph"||surface==="assets";
+    for(const [key,id] of Object.entries(imagineTabs))$(id).setAttribute("aria-pressed",String(surface===key));
+    $("imagine-library").hidden=!editing;
+    $("workspace").classList.toggle("sat-library-open",editing);
+    $("workspace").closest("main").classList.toggle("collection",editing);
+    if(editing){
+      window.satImaginePanel({tab:surface,initialRunId,jobs:state.runs,onDraft:reviewImagePrompt});
+      return;
+    }
+    const showHistory=surface==="generations";
     $("run-form").hidden = $("creation-title").hidden = showHistory;
-    $("recent-title").textContent = showHistory ? "Generations" : "Recent Generations";
-    $("recent-title").style.textAlign = "center";
+    $("recent-title").textContent = "Recent Generations";
+    $("project-browser").hidden=showHistory||previewOnly;
+    $("runs").classList.add("gallery");
+    window.satImages({runs:state.runs,history:showHistory,select:openSavedRun,suggest:reviewImagePrompt});
+    return;
   }
+  showHistoryPanel();
   $("runs").replaceChildren();
-  $("runs").classList.toggle("gallery",route==="imagine");
+
   for (const run of state.runs) {
-    if (route==="imagine" && !showHistory && $("runs").childElementCount >= 4) break;
+    if(route==="chat"&&window.satHistory&&["chat","delegation"].includes(run.feature))continue;
     if (["build","imagine","factory"].includes(route) && route === $("feature").value && run.feature !== route) continue;
     const button = document.createElement("button");
-    button.textContent =
+    const summary = document.createElement("strong");
+    summary.textContent = run.prompt;
+    const meta = document.createElement("small");
+    meta.textContent =
       names[run.feature] +
       " · " +
       (run.feature === "imagine"
         ? "Image provider"
         : billingLabel(run.agentModel)||runtimeName(run.runtime)) +
       " · " +
-      run.status +
-      " · " +
-      run.prompt;
-    if(route==="imagine" && run.feature==="imagine" && run.status==="complete"){
-      const image=document.createElement("img");
-      image.loading="lazy";image.alt="";image.src="/api/runs/"+run.id+"/image";
-      button.prepend(image);
-    }
-    button.onclick = () => {
-      history.pushState(null, "", location.pathname+"?run="+run.id);
-      show(run.id).catch(report);
-    };
+      run.status;
+    button.append(summary,meta);
+    button.onclick = () => openSavedRun(run.id);
     $("runs").append(button);
   }
 }
@@ -278,13 +433,50 @@ function showAction(box, run, action) {
 }
 async function show(id) {
   const version = ++displayRequest;
+  showHistoryPanel();
   clearTimeout(monitoring);
   const run = await api("/api/runs/" + id);
   if (version !== displayRequest) return;
   const box = $("detail");
   box.replaceChildren();
+  const conversation = ["chat","delegation"].includes(run.feature);
+  box.classList.toggle("sat-conversation",conversation);
+  if(route==="chat"&&conversation){
+    $("chat-intro").hidden=true;
+    const from=document.createElement("small");
+    const handle=run.feature==="chat"?"main":run.operation?.agent||"agent";
+    const id=run.feature==="chat"?"":run.operation?.id;
+    const picker=$("agent-picker");
+    const choice=[...picker.options].find(o=>o.value===id&&!o.disabled);
+    from.textContent="Saved chat with @"+handle;
+    // History never silently transfers an existing draft or its tool grants.
+    if(!previewOnly && !targetPending && id!==picker.value){
+      if(choice){
+        const reply=document.createElement("button");
+        reply.type="button";
+        reply.textContent="Write to @"+handle;
+        reply.onclick=()=>{
+          if(picker.disabled||$("submit").disabled)return;
+          if($("prompt").value.trim()){
+            $("status").textContent="Save or clear your current draft before switching agents.";
+            $("prompt").focus();
+            return;
+          }
+          $("allow-project").checked=$("allow-actions").checked=false;
+          picker.value=choice.value;
+          updateActionControl();
+          $("status").textContent="";
+          $("prompt").focus();
+          reply.remove();
+        };
+        from.append(" ",reply);
+      }else from.append(" · This agent is unavailable.");
+    }
+    box.append(from);
+  }
   const title = document.createElement("h2");
   title.textContent = run.prompt;
+  if(conversation && window.satMessageClass) title.className=window.satMessageClass(true);
   box.append(title);
   if(run.operation?.agentModel){
     const model=document.createElement("small");
@@ -325,17 +517,25 @@ async function show(id) {
       el.src = "/api/runs/" + id + "/image";
       box.append(el);
       const download=document.createElement("a");
+      if(route==="imagine"){
+        const save=document.createElement("button");
+        save.textContent="Save to Assets";
+        save.onclick=()=>selectSurface("assets",id);
+        box.append(save);
+      }
       download.href=el.src;download.download="imagine-"+id+".png";download.textContent="Download image";box.append(download);
     }
     const reuse=document.createElement("button");
     reuse.textContent=run.originalBrief ? "Reuse original brief" : "Reuse prompt";
     reuse.onclick=async()=>{
+      if(route==="imagine" && run.feature==="imagine")return reviewImagePrompt(run.originalBrief || run.prompt);
       if($("prompt").value && !await window.satConfirm("Replace the current draft with this prompt?"))return;
       $("feature").value=run.feature;displayFeature();$("prompt").value=run.originalBrief || run.prompt;$("prompt").focus();
     };
     box.append(reuse);
   } else {
     const text = document.createElement("pre");
+    if(conversation && window.satMessageClass) text.className=window.satMessageClass(false);
     text.textContent = run.result || (run.error === "RUNTIME_HTTP_404" && run.runtime === "lightweight"
       ? "The provider could not find this model or endpoint for your account. Check access or choose a different model in Settings. Review any completed tools below before starting another run."
       : run.error?.startsWith("CHATGPT_") ? $("status").textContent : run.error);
@@ -371,7 +571,7 @@ $("runtime-form").onsubmit = async (event) => {
       modelId:$("direct-model").value,
       revision: state.revision,
     });
-    if (state.plan) {location.assign("/chat");return;}
+    if (nextChat||state.plan) {location.assign(nextChat||"/chat");return;}
     if (location.pathname === "/settings") {
       await load();
       if (state.restartable.length) {
@@ -390,10 +590,27 @@ $("runtime-form").onsubmit = async (event) => {
     $("save").disabled = false;
   }
 };
+const route = location.pathname.slice(1);
 let agentRequest;
+let targetPending=route==="chat"&&new URLSearchParams(location.search).has("agent");
+function targetNotice(message){
+ $("agent-notice").textContent=message+" ";const link=document.createElement("a");link.href="/agents";link.textContent="Agents";$("agent-notice").append(link);
+ $("agent-notice").hidden=false;
+ $("run-form").inert=true;
+}
+if(targetPending)targetNotice("Loading the selected agent…");
+
 async function loadAgents(){
-  if(route!=="chat")return;
-  const data=await api("/api/operations");
+  if(route!=="chat"||!$("setup").hidden)return;
+  let data;
+  try{
+    data=await api("/api/operations");
+    if(!Array.isArray(data.entries)||!Array.isArray(data.agentModels))throw Error("AGENT_LIST_UNAVAILABLE");
+  }
+  catch(error){
+    if(targetPending)targetNotice("Could not load the selected agent. Reload or choose another agent.");
+    throw error;
+  }
   const picker=$("agent-picker");
   for(const row of data.entries.filter(r=>r.kind==="delegation")){
     const model=data.agentModels.find(m=>m.id===row.agentModel);
@@ -403,18 +620,31 @@ async function loadAgents(){
     option.dataset.model=row.agentModel||"";
     picker.add(option);
   }
+  const target=new URLSearchParams(location.search).get("agent");
+  if(targetPending){
+    if(!target||![...picker.options].some(o=>o.value===target&&!o.disabled)){
+      targetNotice("This agent is unavailable. Choose another agent.");
+      return;
+    }
+    picker.value=target;
+    targetPending=false;
+    $("agent-notice").hidden=true;
+    $("run-form").inert=false;
+    history.replaceState(null,"","/chat");
+  }
   picker.onchange=updateActionControl;
   updateActionControl();
 }
 function updateActionControl() {
   const chat=$("feature").value==="chat";
   const picker=$("agent-picker");
+  if(picker.value||!chat)$("chat-intro").hidden=true;
   $("agent-target").hidden=!chat||picker.options.length===1;
   const custom=chat&&picker.value;
   const chosen=picker.selectedOptions[0]?.dataset.model;
   $("agent-hint").textContent=!custom?"":chosen?"This agent replies directly using Lightweight. Each message starts a new brief.":"The delegate and main agent both use your workspace selection.";
-  $("plan-badge").hidden=!state?.plan?.connected||Boolean(custom&&chosen&&!chosen.startsWith("chatgpt/"));
-  $("active").hidden=Boolean(custom);
+  $("plan-badge").hidden=$("feature").value==="imagine"||!state?.plan?.connected||Boolean(custom&&chosen&&!chosen.startsWith("chatgpt/"));
+  $("active").hidden=Boolean(custom)||$("feature").value==="imagine";
   const eligible = chat&&!custom;
   $("memory-panel").hidden=!eligible||state?.runtime!=="lightweight"||!state?.modelId;
   $("action-permission").hidden = !eligible;
@@ -423,9 +653,7 @@ function updateActionControl() {
   if (!eligible) $("allow-actions").checked = false;
 }
 
-const route = location.pathname.slice(1);
-$("composer-tab").onclick = () => { showHistory = false; showRuns(); };
-$("history-tab").onclick = () => { showHistory = true; showRuns(); };
+for(const [key,id] of Object.entries(imagineTabs))$(id).onclick=()=>selectSurface(key);
 const selected = ["chat","build","imagine","factory"].includes(route) ? route : "chat";
 $("feature").value = selected;
 const labels = {chat:["Chat","Message","Ask your team to work on a task…"],build:["Build","Brief","Describe the page you want to build…"],imagine:["Imagine","Image description","Describe your image…"],factory:["Run a Factory","Brief","What should your team produce?"]};
@@ -439,15 +667,44 @@ function displayFeature(){
 }
 $("feature").onchange=()=>{ $("allow-project").checked=false; displayFeature(); };
 displayFeature();
+// A fixed starter prompt only. Never send it or grant write permission on navigation.
+if(route==="chat" && new URLSearchParams(location.search).get("demo")==="artifact"){
+ $("demo-guidance").hidden=false;
+ $("prompt").value="/artifact Weekly team brief\nDraft a short weekly progress report with highlights, next steps and open questions.";
+ history.replaceState(null,"","/chat");
+}
+// Desktop chat mirrors Cloud's Enter-to-send gesture. Mobile and IME keep their native behavior.
+$("prompt").addEventListener("keydown",event=>{
+  if(event.key!=="Enter" || event.shiftKey || event.isComposing || event.keyCode===229 ||
+     $("feature").value!=="chat" || !matchMedia("(min-width:768px)").matches)return;
+  event.preventDefault();
+  if(event.repeat || !$("prompt").value.trim() || $("submit").disabled || $("run-form").inert)return;
+  $("run-form").requestSubmit($("submit"));
+});
 let draftRequest;
 $("run-form").onsubmit = async (event) => {
   event.preventDefault();
+  if(!providerReady || targetPending || $("submit").disabled || $("run-button").disabled)return;
   $("submit").disabled = true;
   const feature = $("feature").value,
     prompt = $("prompt").value.trim();
+  const pick=feature==="imagine"&&route==="imagine"?selectedReference:undefined;
+  if(pick){
+    const consent=await window.satConfirm("Send “"+pick.title+"” and your prompt to OpenAI for one image generation? This uses your paid API key. Only the selected still will be sent.");
+    if(!consent||pick!==selectedReference||prompt!==$("prompt").value.trim()||surface!=="composer"){
+      $("submit").disabled=false;
+      return;
+    }
+  }
   const allowActions =
     !$("action-permission").hidden && $("allow-actions").checked;
   const agent=$("agent-picker").selectedOptions[0];
+  if(feature==="chat"&&!agent?.value&&/^\/(artifact|run)\s/.test(prompt)&&!allowActions){
+    $("allow-actions").focus();
+    $("status").textContent="Check Allow edits to run this command, or change the message to a regular chat.";
+    $("submit").disabled=false;
+    return;
+  }
   if(feature==="chat"&&agent?.value){
     const revision=Number(agent.dataset.revision);
     if(!agentRequest||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
@@ -461,7 +718,7 @@ $("run-form").onsubmit = async (event) => {
       history.pushState(null,"","/chat?run="+run.id);
       await show(run.id);
     }catch(error){report(error)}
-    finally{$("agent-picker").disabled=$("submit").disabled=false}
+    finally{$("agent-picker").disabled=$("submit").disabled=!providerReady}
     return;
   }
   const allowProject=["chat","build"].includes(feature)&&$("allow-project").checked;
@@ -469,22 +726,28 @@ $("run-form").onsubmit = async (event) => {
     !draftRequest || allowProject!==draftRequest.allowProject ||
     allowActions !== draftRequest.allowActions ||
     feature !== draftRequest.feature ||
+    JSON.stringify(pick?.reference)!==JSON.stringify(draftRequest.reference) ||
     prompt !== draftRequest.prompt
   )
-    draftRequest = { id: crypto.randomUUID(), feature, prompt, allowActions, allowProject, memory:feature==="chat"&&state.runtime==="lightweight"?memory.consent():undefined };
+    draftRequest = { id: crypto.randomUUID(), feature, prompt, allowActions, allowProject,
+      ...(pick?{reference:pick.reference,sendImageToOpenAI:true}:{}), memory:feature==="chat"&&state.runtime==="lightweight"?memory.consent():undefined };
   try {
     const run = await api("/api/runs", draftRequest);
     draftRequest = null;
     $("allow-project").checked=false;
     $("allow-actions").checked = false;
-    $("prompt").value = "";
+    $("demo-guidance").hidden=true;
+    if(feature!=="imagine" || (pick===selectedReference && prompt===$("prompt").value.trim())){
+      $("prompt").value = "";
+      if(feature==="imagine")offerImageReferences();
+    }
     await load();
     history.pushState(null,"",location.pathname+"?run="+run.id);
     await show(run.id);
   } catch (err) {
     report(err);
   } finally {
-    $("submit").disabled = false;
+    $("submit").disabled = !providerReady;
   }
 };
 load()
@@ -497,9 +760,10 @@ load()
   .catch(report);
 
 window.addEventListener("popstate", () => {
+ if(route==="imagine" && state) { surface=readImagineTab(); initialRunId=undefined; showRuns(); }
  const id=new URLSearchParams(location.search).get("run");
  if(id && /^[a-f0-9-]{36}$/i.test(id)) show(id).catch(report);
- else { ++displayRequest; clearTimeout(monitoring); $("detail").replaceChildren(); $("status").textContent=""; }
+ else { ++displayRequest; clearTimeout(monitoring); $("detail").replaceChildren(); $("status").textContent=""; if(route==="chat"&&state)showRuns(); }
 });
 
 let opened=null,editingFile=false,fileEpoch=0;

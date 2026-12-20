@@ -1,0 +1,9 @@
+@keyframes mc-build-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-7px)} }
+@keyframes mc-build-enter { from{opacity:0;transform:translateY(14px) scale(.96)} to{opacity:1;transform:translateY(0) scale(1)} }
+.mc-build-f1 { animation: mc-build-float 4.2s ease-in-out infinite; }
+.mc-build-f2 { animation: mc-build-float 5.1s ease-in-out infinite .35s; }
+.mc-build-f3 { animation: mc-build-float 3.8s ease-in-out infinite .7s; }
+.mc-build-e1 { animation: mc-build-enter .7s cubic-bezier(0.22,1,0.36,1) both; }
+.mc-build-e2 { animation: mc-build-enter .7s cubic-bezier(0.22,1,0.36,1) .07s both; }
+.mc-build-e3 { animation: mc-build-enter .7s cubic-bezier(0.22,1,0.36,1) .14s both; }
+.mc-build-e4 { animation: mc-build-enter .7s cubic-bezier(0.22,1,0.36,1) .21s both; }

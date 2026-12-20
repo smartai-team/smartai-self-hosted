@@ -15,10 +15,16 @@ const password = randomUUID();
 const send = globalThis.fetch;
 let browser,
   server,
-  round = 0;
+  checks = 0, round = 0;
 try {
   globalThis.fetch = async (url, init) => {
     assert.equal(new URL(url).hostname, "api.anthropic.com");
+    if(init.method==="GET"){
+      assert.equal(new URL(url).pathname,"/v1/models/claude-sonnet-5-5");
+      assert.equal(init.body,undefined);
+      checks++;
+      return Response.json({id:"claude-sonnet-5-5"});
+    }
     const body = JSON.parse(init.body);
     assert.equal(body.model, "claude-sonnet-5-5");
     const enabled = body.tools.some((tool) => tool.name === "sat_run_code");
@@ -62,7 +68,7 @@ try {
     SAT_DATA_DIR: dir,
     PORT: "0",
     SAT_OWNER_TOKEN: password,
-    ANTHROPIC_API_KEY: "fixture",
+    ANTHROPIC_API_KEY: "sk-ant-local-test-only",
   });
   await once(server, "listening");
   const origin = "http://127.0.0.1:" + server.address().port;
@@ -75,6 +81,25 @@ try {
   });
   page.setDefaultTimeout(9000);
   await page.goto(origin + "/settings");
+  const directory = page.locator("#provider-directory");
+  await directory.getByText("Anthropic API Key").waitFor();
+  await directory.getByRole("button",{name:"List",exact:true}).click();
+  assert.equal(await directory.locator("section").count(),0);
+  await directory.getByRole("button",{name:"Grid",exact:true}).click();
+  assert.equal(await directory.locator("section").count(),9);
+  await directory.getByRole("button",{name:"Sign-in instructions"}).click();
+  await page.getByRole("dialog",{name:"Claude Code"}).getByText("claude auth login").waitFor();
+  await page.getByRole("button",{name:"Done",exact:true}).click();
+  await directory.locator("section").filter({hasText:"Anthropic API Key"}).getByRole("button",{name:"Configure"}).click();
+  await page.getByRole("dialog").getByText("ANTHROPIC_API_KEY",{exact:true}).waitFor();
+  assert.equal(checks,0);
+  await page.getByLabel("Model to check").selectOption("anthropic/claude-sonnet-5-5");
+  await page.getByRole("button",{name:"Test connection"}).click();
+  await page.getByText(/The provider returned this model/).waitFor();
+  assert.equal(checks,1);
+  assert.equal(round,0);
+  if(process.env.SAT_SCREENSHOTS)await page.screenshot({path:join(process.env.SAT_SCREENSHOTS,"provider-test.png")});
+  await page.getByRole("button",{name:"Done",exact:true}).click();
   await page.check('input[value="lightweight"]');
   await page.selectOption("#direct-model", "anthropic/claude-sonnet-5-5");
   await page.click("#save");
@@ -99,6 +124,19 @@ try {
       document.querySelector("#file-content").value === "Persistent QA note",
   );
   await page.goto(origin + "/connectors");
+  await page.getByText("131 of 131 catalog entries").waitFor();
+  // Decode each logo, including lazy images below the fold and CSS masks.
+  const icons = await page.locator(".sat-connector-grid section").evaluateAll(async cards => Promise.all(cards.map(async card => {
+    const logo = card.querySelector("img");
+    const mask = card.querySelector("[style*='mask-image']");
+    const url = logo?.src || (mask && getComputedStyle(mask).maskImage.slice(5,-2));
+    if (!url || new URL(url,location.href).origin !== location.origin) return false;
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image.naturalWidth>0 && image.naturalHeight>0;
+  })));
+  assert.equal(icons.filter(Boolean).length,131);
   await page.getByLabel("Search connectors").fill("gmail");
   await page.getByText("1 of 131 catalog entries").waitFor();
   assert.equal(round, 3);

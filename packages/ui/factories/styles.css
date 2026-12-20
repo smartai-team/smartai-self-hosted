@@ -1,0 +1,65 @@
+/* The local workspace already uses the Cloud card surface as its main canvas. */
+#factory-overview .sf-shell {
+  --sf-panel: var(--atelier-bg-alt);
+}
+#factory-overview .sf-factory-bottom {
+  margin-top: 0.875rem;
+}
+#factory-overview .sf-section-heading h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+#factory-overview :is(a.sf-button, a.sf-ticket-title, a.atelier-pill-secondary) {
+  color: var(--atelier-text);
+}
+#factory-overview a.sf-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#factory-overview a.sf-button:hover {
+  background: var(--atelier-pill-secondary-hover-bg);
+}
+#factory-overview .sf-runtime-review small, #factory-overview .sf-oversee-card small {display:block}
+#factory-overview .sf-floor-tabs a {padding:8px 14px;font-weight:600;font-size:.875rem;color:var(--sf-muted);border-bottom:2px solid transparent}
+#factory-overview .sf-floor-tabs a[aria-current], #factory-overview .sf-floor-tabs a:hover {color:var(--sf-text);border-color:var(--atelier-primary)}
+#factory-overview .sf-local-roles {display:flex;gap:12px 18px;align-items:center;flex-wrap:wrap;margin-block:14px}
+#factory-overview .sf-local-roles>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#factory-overview .sf-local-roles a,#factory-overview .sat-dialog a {color:var(--sf-text)}
+#factory-overview .sf-local-roles a:hover,#factory-overview .sat-dialog a:hover {text-decoration:underline}
+#factory-overview .sf-local-history {display:flex;align-items:flex-end;justify-content:space-around;height:46px;padding-bottom:3px;border-bottom:1px solid var(--atelier-border)}
+#factory-overview .sf-local-history span {width:min(12px,5%);border-radius:4px;background:var(--atelier-border-strong)}
+#factory-overview .sf-local-history [data-active=true] {background:var(--atelier-primary)}
+#factory-overview .sf-runtime-flow {overflow:visible}
+@media(min-width:541px){#factory-overview .sf-runtime-flow li {flex-basis:7rem}}
+#factory-overview .sf-ticket-title {flex-wrap:wrap}
+#factory-overview .sf-ticket-title strong {min-width:0;overflow-wrap:anywhere;flex:1 1 6rem}
+#factory-overview .sf-flow-node-icon:has([role=img]),#step-fields .sf-flow-node-icon:has([role=img]) {background:none}
+#factory-overview .sf-factory h3 {line-height:1.2;overflow-wrap:anywhere}
+/* Local briefing and schedules reuse the operation controller's paid-action guards. */
+main:has(#sf-workflow) #entries article {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  gap:.75rem;
+  align-items:center;
+  background:var(--atelier-surface);
+}
+main:has(#sf-workflow) #entries article>h3 {font-family:inherit;font-size:1rem}
+main:has(#sf-workflow) #entries article>ol {
+  grid-row:2;
+  grid-column:1/-1;
+  margin:0;
+  color:var(--atelier-text-muted);
+  font-size:.8rem;
+}
+main:has(#sf-workflow) #entries article>button {margin:0;background:var(--atelier-field-bg)}
+main:has(#sf-workflow) #entries details {grid-column:1/-1;margin-top:0;padding-top:.75rem;border-top:1px solid var(--atelier-border)}
+main:has(#sf-workflow) #entries details>button {background:var(--atelier-field-bg)}
+main:has(#sf-workflow) #entries details>button:first-of-type {background:var(--atelier-primary);color:white}
+main:has(#sf-workflow) #entries details>input {margin-top:1.25rem}
+main:has(#sf-workflow) #entries details>textarea {min-height:6rem}
+@media(max-width:520px){
+ main:has(#sf-workflow) #entries article {grid-template-columns:auto 1fr;justify-items:start}
+ main:has(#sf-workflow) #entries article>h3 {grid-column:1/-1}
+ main:has(#sf-workflow) #entries details {width:100%}
+}

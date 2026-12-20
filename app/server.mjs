@@ -1,8 +1,10 @@
+import {chatHistory} from "./chat-history.mjs";
 import {workspaceFiles} from "./workspace-files.mjs";
 import {markdown} from "./memory-document.mjs";
 import { buildRecords, buildForm } from "./build-records.mjs";
 import {chatMemory} from "./chat-memory.mjs";
 import {oauthClients} from "./oauth.mjs";
+import {imagineLibrary} from "./imagine-library.mjs";
 import {project} from "./project.mjs";
 import { availableModels } from "../dist/runtime/direct.js";
 import { chatActions } from "./chat-actions.mjs";
@@ -10,6 +12,9 @@ import { computerSessions } from "./computer.mjs";
 import http from "node:http";
 import {planGateways} from "./plan-gateways.mjs";
 import {chatGPT} from "./chatgpt.mjs";
+import {checkProvider} from "./provider-check.mjs";
+import {desktopClaude} from "./claude-desktop.mjs";
+import {agentFiles} from "./agent-files.mjs";
 import {ownerAuth} from "./owner-auth.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -28,7 +33,8 @@ import { execute } from "./actions.mjs";
 const hash = (value) => createHash("sha256").update(value).digest();
 const staticFiles = new Map([
   ...["dashboard","chat","build","imagine","factory"].map(path => ["/"+path,["workspace.html","text/html"]]),
-  ...["tasks","agents","factories","artifacts","automations","workflows","pulses","skills","connectors"].map(path => ["/"+path,["operations.html","text/html"]]),
+  ...["tasks","tasks/list","tasks/calendar","tasks/projects","artifacts"].map(path => ["/"+path,["collections.html","text/html"]]),
+  ...["agents","factories","automations","workflows","pulses","skills","connectors","context"].map(path => ["/"+path,["operations.html","text/html"]]),
   ["/ui.js", ["workspace.js","text/javascript",true]],
   ...["Inter","PlusJakartaSans","PlayfairDisplay"].map(f=>["/"+f+".ttf",[f+".ttf","font/ttf",true]]),
   ["/logo.png", ["logo.png","image/png",true]],
@@ -69,9 +75,13 @@ export function startWorkspace(env = process.env) {
   const workspace = openWorkspace(env.SAT_DATA_DIR || "./workspace-data", env.SAT_CHATGPT_SECRET ? null : initialModel(env));
   const plan=chatGPT(workspace.db,env.SAT_CHATGPT_SECRET);
   const directModels=()=>plan ? {models:plan.models(),initial:plan.models()[0]?.id} : availableModels(env);
+  const chats=chatHistory(workspace.db);
   const operations = workspaceOperations(workspace.db);
+  const claude=desktopClaude(env);
+  const agentLibrary=agentFiles(workspace.db);
   const oauth=oauthClients(workspace.db,env);
   const records = buildRecords(workspace);
+  const library=imagineLibrary(workspace.db);
   const files=project(workspace.db);
   const memory=chatMemory(workspace.db);
   const reviews = chatActions(workspace.db,def=>available(def));
@@ -92,6 +102,7 @@ export function startWorkspace(env = process.env) {
     const field=key+"_API_KEY";
     if(env["SAT_AGENT_"+field])agentEnv[field]=env["SAT_AGENT_"+field];
   }
+  const additionalIds=new Set(availableModels(agentEnv).models.filter(m=>m.configured).map(m=>m.id));
   const apiAgents=createRuntimeRouter(env,fetch,countTokens);
   const extraAgents=createRuntimeRouter(agentEnv,fetch,countTokens);
   const choices = () => [
@@ -248,6 +259,8 @@ export function startWorkspace(env = process.env) {
 
       const browserPort = localPort ? Number(localPort) : server.address()?.port;
       const localHost = browserPort === 80 ? "127.0.0.1" : "127.0.0.1:"+browserPort;
+      const nativeMac=Boolean(claude && req.socket.remoteAddress==="127.0.0.1" &&
+        req.headers.host===localHost && req.socket.localPort===browserPort);
       if (plan && req.method==="GET" && path==="/auth/callback") {
         if(req.headers.host!==localHost)return reply(403,{error:"LOCAL_ONLY"});
         let destination="/settings?plan=failed";
@@ -258,6 +271,17 @@ export function startWorkspace(env = process.env) {
         res.writeHead(303,{Location:destination,"Set-Cookie":"sat_plan=; Max-Age=0; HttpOnly; Path=/auth/callback; SameSite=Lax"});
         return res.end();
       }
+      if (req.method === "GET" && /^\/brand\/(?:connectors|providers|imagine\/inspiration|automations\/(?:templates|workflow-templates))\/[a-z0-9_-]+\.(?:png|jpg|svg)$/.test(path)) {
+        const type = {png:"image/png",jpg:"image/jpeg",svg:"image/svg+xml"}[path.split(".").pop()];
+        try {
+          const data = await readFile(new URL("../dist/web" + path, import.meta.url));
+          res.writeHead(200, {"Content-Type":type==="image/png" && data.subarray(0,3).toString("hex")==="ffd8ff"?"image/jpeg":type, "Cache-Control":"private, max-age=3600"});
+          return res.end(data);
+        } catch (e) {
+          if (e.code === "ENOENT") return reply(404,{error:"NOT_FOUND"});
+          throw e;
+        }
+      }
       if (req.method === "GET" && staticFiles.has(path)) {
         const [name, type, compiled] = staticFiles.get(path);
         const data = await readFile(
@@ -266,9 +290,20 @@ export function startWorkspace(env = process.env) {
         res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
         return res.end(data);
       }
+      if(req.method==="GET"&&path==="/api/chat/history")return reply(...chats.page(new URL(req.url,"http://localhost").searchParams));
       if(req.method==="GET"&&path==="/api/chat/memory"){
         const {runtime,modelId}=workspace.settings();
         return reply(200,runtime==="lightweight"&&modelId?memory.read(modelId):null);
+      }
+      if(req.method==="GET"&&(path==="/api/agent-files"||path==="/api/agent-files/file"))
+        return reply(...agentLibrary.read(path,new URL(req.url,"http://localhost").searchParams));
+      if(req.method==="GET"&&path==="/api/imagine/library")return reply(200,library.read());
+      if(req.method==="GET"&&path.startsWith("/api/imagine/assets/")){
+        const parts=path.split("/");
+        const file=parts.length===7 && parts[5]==="images" && uuid.test(parts[4]) && uuid.test(parts[6]) && library.still(parts[4],parts[6]);
+        if(!file)return reply(404,{error:"STILL_NOT_FOUND"});
+        res.writeHead(200,{"Content-Type":file.mime,"Cross-Origin-Resource-Policy":"same-origin"});
+        return res.end(file.bytes);
       }
       if(req.method==="GET"&&path==="/api/project")return reply(200,files.list());
       if(req.method==="GET"&&path==="/api/project/file"){
@@ -295,12 +330,23 @@ export function startWorkspace(env = process.env) {
         let index=0;
         return rows.map(row=>row.kind==="delegation"?agents[index++]:row);
       }
+      if(req.method==="GET"&&path==="/api/operations/history")
+        return reply(200,{runs:operations.history()});
       if (req.method === "GET" && path === "/api/operations")
-        return reply(200, { agentModels:choices(), activeDelegations: workspace.db.prepare(`
-          SELECT parent.id, json_extract(parent.operation,'$.name') AS name, json_extract(child.operation,'$.role') AS role
+        return reply(200, {
+          ...(new URL(req.url,"http://localhost").searchParams.get("library")==="1" ? {
+            // Only owner-visible metadata. The viewer still uses the normal sandboxed run routes.
+            outputs: workspace.db.prepare(`
+              SELECT id, feature, substr(prompt,1,120) AS name FROM runs
+              WHERE feature IN ('build','imagine') AND status='complete'
+              ORDER BY rowid DESC LIMIT 51
+            `).all()
+          } : {}),
+          agentModels:choices(), activeDelegations: workspace.db.prepare(`
+          SELECT parent.id, json_extract(parent.operation,'$.id') AS operationId, json_extract(parent.operation,'$.name') AS name, json_extract(child.operation,'$.role') AS role
           FROM runs child JOIN runs parent ON parent.id=json_extract(child.operation,'$.parent')
           WHERE child.feature='agent' AND child.status='running' AND parent.status='running' AND parent.feature='delegation'
-          ORDER BY child.rowid DESC LIMIT 1`).all(), dailyTokens: workspace.db.prepare("SELECT day,tokens FROM daily_tokens WHERE day >= date('now','-6 days') ORDER BY day").all(), entries: rankedOperations(), schedules: workspace.db.prepare("SELECT * FROM timers ORDER BY next").all() });
+          ORDER BY child.rowid DESC LIMIT 1`).all(), dailyTokens: workspace.db.prepare("SELECT day,tokens FROM daily_tokens WHERE day >= date('now',?) ORDER BY day").all(new URL(req.url,"http://localhost").searchParams.get("dashboard")==="1" ? "-179 days" : "-6 days"), entries: rankedOperations(), schedules: workspace.db.prepare("SELECT * FROM timers ORDER BY next").all() });
       if (req.method === "GET" && path === "/api/computer/config") {
         const port = Number(env.SAT_VIEW_PORT);
         return reply(200, {
@@ -313,19 +359,35 @@ export function startWorkspace(env = process.env) {
       if (req.method === "GET" && path === "/api/workspace") {
         const feature = new URL(req.url, "http://localhost").searchParams.get("feature");
         const builds = feature === "build";
+        const agent=new URL(req.url,"http://localhost").searchParams.get("agent");
+        if(agent!==null && (feature!==null || (agent!=="main" && !uuid.test(agent))))
+          return reply(400,{error:"INVALID_AGENT"});
+        const custom=agent!==null && agent!=="main";
+        const scope=custom?"WHERE feature='delegation' AND json_extract(operation,'$.id')=? ":
+          agent==="main"?"WHERE feature='chat' ":builds?"WHERE feature='build' ":"";
         const runs = workspace.db
           .prepare(
             "SELECT id,feature,runtime,prompt,status,error,json_extract(operation,'$.agentModel') AS agentModel FROM runs " +
               (feature === "imagine" ? "WHERE feature='imagine' ORDER BY rowid DESC" :
-                (builds ? "WHERE feature='build' " : "") + "ORDER BY rowid DESC LIMIT 50"),
+                scope + "ORDER BY rowid DESC LIMIT 50"),
           )
-          .all();
+          .all(...(custom?[agent]:[]));
         return reply(200, {
           ...workspace.settings(),
+          ...(agent!==null?{scopedAgent:agent}:{}),
+          ...(feature==="imagine"?{imageProviderReady:Boolean(env.OPENAI_API_KEY)}:{}),
           direct:directModels(),
+          // The settings directory shows all supported providers. Agent-only
+          // credentials cannot become a workspace default or a plan fallback.
+          ...(new URL(req.url,"http://localhost").searchParams.get("directory")==="1" ? {
+            claudeDesktop:nativeMac,
+            providerDirectory: availableModels(env).models.map(({id,configured})=>({
+              id,configured,additional:additionalIds.has(id)
+            })),
+          } : {}),
           plan:plan ? {connected:plan.models().length>0} : undefined,
           options: options(),
-          restartable: workspace.db
+          restartable: agent!==null ? [] : workspace.db
             .prepare(
               "SELECT id,feature,runtime,prompt FROM runs WHERE status='running' AND feature NOT IN ('imagine','agent') AND (feature!='build' OR json_extract(operation,'$.buildBase') IS NULL) AND runtime!=(SELECT runtime FROM settings WHERE singleton=1) ORDER BY rowid",
             )
@@ -390,9 +452,13 @@ export function startWorkspace(env = process.env) {
         ![
           "/api/oauth/begin","/api/oauth/disconnect",
           "/api/plan/begin","/api/plan/disconnect",
+          "/api/providers/check","/api/providers/claude-desktop",
           "/api/project/save","/api/project/delete",
+          "/api/agent-files/save","/api/agent-files/delete",
+          "/api/imagine/assets/save","/api/imagine/assets/delete",
+          "/api/imagine/graphs/save","/api/imagine/graphs/delete",
           "/api/runtime",
-          "/api/chat/review","/api/chat/memory",
+          "/api/chat/review","/api/chat/memory","/api/chat/pin",
           "/api/sms/inbound",
           "/api/operations/save",
           "/api/operations/delete",
@@ -429,7 +495,8 @@ export function startWorkspace(env = process.env) {
       const chunks = [];
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : path==="/api/project/save"?400000:32000))
+        if (size > (path === "/api/imagine/assets/save" ? 17*1024*1024 :
+          path === "/api/imagine/graphs/save" ? 256*1024 : path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : (path==="/api/project/save"||path==="/api/agent-files/save")?400000:path==="/api/operations/save"?160000:32000))
           return reply(413, { error: "REQUEST_TOO_LARGE" });
         chunks.push(chunk);
       }
@@ -441,6 +508,17 @@ export function startWorkspace(env = process.env) {
       }
       if (!body || typeof body !== "object")
         return reply(400, { error: "INVALID_REQUEST" });
+      if(path==="/api/providers/check")return reply(...await checkProvider(body,env));
+      if(path==="/api/providers/claude-desktop"){
+        if(!nativeMac || req.headers.origin!=="http://"+localHost || req.headers["sec-fetch-site"]!=="same-origin")
+          return reply(403,{status:"unavailable"});
+        return reply(...await claude.handle(body));
+      }
+      if(path.startsWith("/api/agent-files/"))return reply(...agentLibrary.write(path,body));
+      if(path.startsWith("/api/imagine/")){
+        const [, , , bucket, action]=path.split("/");
+        return reply(...library.write(bucket,action,body));
+      }
       if(path==="/api/plan/begin" || path==="/api/plan/disconnect"){
         if(!plan || req.headers.host!==localHost || req.headers.origin!=="http://"+localHost)
           return reply(403,{error:"LOCAL_ONLY"});
@@ -464,6 +542,7 @@ export function startWorkspace(env = process.env) {
         if (added) launch(run);
         return reply(added ? 202 : 200, { id, status: run.status });
       }
+      if(path==="/api/chat/pin")return reply(...chats.pin(body));
       if(path==="/api/chat/memory"){
         const {runtime,modelId}=workspace.settings();
         if(runtime!=="lightweight"||!modelId)return reply(409,{error:"MODEL_CHANGED"});
@@ -541,7 +620,7 @@ export function startWorkspace(env = process.env) {
           return reply(202, run);
         } catch (e) {
           if (e.name === "ZodError") return reply(400, { error: "INVALID_DEFINITION" });
-          if (["STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
+          if (["REMOVE_AGENT_FILES_FIRST","UNLINK_TEAMS_FIRST","UNLINK_TASKS_FIRST","LINK_CHANGED","STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
             return reply(409, { error: e.message });
           throw e;
         }
@@ -699,6 +778,11 @@ export function startWorkspace(env = process.env) {
           return reply(409, { error: "CHECK_LIGHTWEIGHT_SETTINGS" });
         edit = revision(workspace, base, false);
       }
+      if(body.feature==="imagine"||body.reference!==undefined||body.sendImageToOpenAI!==undefined){
+        const reference=library.referenceAdmission(body,workspace.get(body.id),Boolean(env.OPENAI_API_KEY));
+        if(reference.error)return reply(reference.status,{error:reference.error});
+        if(reference.operation)edit=reference.operation;
+      }
       const { added, run } = workspace.admit(body.id, body.feature, prompt, edit);
       if (!run) return reply(409, { error: "SELECT_RUNTIME_FIRST" });
       if (run.prompt !== prompt || run.feature !== body.feature ||
@@ -721,6 +805,7 @@ export function startWorkspace(env = process.env) {
   }, 10000);
   clock.unref();
   server.on("close", () => {
+    claude?.close();
     clearInterval(clock);
     if (!pending.size) workspace.close();
   });

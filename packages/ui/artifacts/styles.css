@@ -1,0 +1,47 @@
+/* Keep the Cloud viewer layout in the native top layer, above the workspace shell. */
+main.collection dialog.sat-dialog.artifact-viewer {
+  width: max-content;
+  max-width: calc(100vw - 1.5rem);
+  max-height: 94dvh;
+  padding: 0;
+  border-radius: 1rem;
+  background: transparent;
+}
+main.collection dialog.artifact-viewer::backdrop {
+  background: rgb(0 0 0 / 68%);
+  backdrop-filter: blur(4px);
+}
+.artifact-viewer > div {
+  width: calc(100vw - 1.5rem);
+  max-height: 92dvh;
+}
+.artifact-viewer iframe,
+.artifact-viewer pre,
+.artifact-viewer img {
+  max-height: calc(92dvh - 5rem);
+}
+.artifact-viewer img {
+  max-height: min(78vh, 48rem, calc(92dvh - 8rem));
+}
+.artifacts-page .artifacts-gallery iframe {
+  background: white;
+}
+.artifacts-page .artifacts-gallery [role="button"]:focus-visible {
+  outline: 2px solid var(--atelier-primary);
+  outline-offset: -3px;
+}
+.artifacts-page .artifacts-gallery pre {
+  max-height: 100%;
+  overflow: hidden;
+}
+.artifacts-page details > p {
+  max-width: calc(100cqw - 11rem);
+}
+/* The darker primary shade lacks contrast against the dark gallery surface. */
+:root[data-theme="dark"] .artifacts-page .artifacts-gallery {
+  --atelier-primary-strong: color-mix(in srgb, var(--atelier-primary) 34%, white);
+}
+:root[data-theme="dark"] .artifacts-page .artifacts-gallery :is(button, a).text-\[\#f8fafc\] {
+  --atelier-primary-strong: var(--atelier-primary);
+  color: #fff;
+}

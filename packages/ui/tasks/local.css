@@ -1,0 +1,29 @@
+main.collection dialog.sat-dialog.mc-task-detail-modal {
+  width:min(72rem,calc(100vw - 2rem)); max-width:none;
+  height:calc(100dvh - 3rem); max-height:none; margin:auto;
+  border:1px solid var(--atelier-border); border-radius:16px;
+  background:var(--atelier-surface);color:var(--atelier-text);
+  overflow:hidden;
+}
+.mc-task-detail-modal::backdrop {background:rgb(15 23 42/.35)}
+.mc-task-detail-modal form{height:100%;display:flex;flex-direction:column;}
+.mc-task-detail-modal [data-task-scroll-body]{flex:1;overflow:auto;overscroll-behavior:contain}
+.mc-task-detail-modal .task-detail-layout{min-height:100%}
+.mc-task-detail-modal .task-detail-header{padding-block:18px}
+.mc-task-detail-modal #sat-task-modal-title{color:var(--task-detail-ink);font:inherit;overflow:hidden;resize:none;width:100%;background:transparent;field-sizing:content;max-height:6rem;overflow-y:auto}
+.mc-task-detail-modal .task-detail-description-copy{resize:vertical;min-height:12rem;field-sizing:content;background:transparent;width:100%;color:var(--task-detail-ink)}
+.mc-task-detail-modal .task-detail-actions button{display:grid;place-items:center;border-radius:50%}
+.mc-task-detail-modal .task-detail-actions svg{width:20px;height:20px}
+.mc-task-detail-modal .task-detail-participants{display:flex}
+.mc-task-detail-modal .task-detail-participants>span+span{margin-left:-5px}
+.mc-task-detail-modal footer{display:flex;align-items:center;gap:12px;border-top:1px solid var(--atelier-border);padding:14px 22px}
+.mc-task-detail-modal footer button:last-child{margin-left:auto}
+.mc-task-detail-modal .task-detail-edit{width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
+@media(max-width:640px){
+ main.collection dialog.sat-dialog.mc-task-detail-modal{width:calc(100vw - 1rem);height:calc(100dvh - 1rem)}
+}
+@media(max-width:480px){
+ nav[aria-label="Task form progress"] button > span.flex{flex-direction:column;align-items:flex-start;gap:.25rem}
+ nav[aria-label="Task form progress"] button > .pl-8{display:block;padding-left:0;overflow-wrap:anywhere}
+ nav[aria-label="Task form progress"] button .truncate{white-space:normal;overflow-wrap:anywhere}
+}

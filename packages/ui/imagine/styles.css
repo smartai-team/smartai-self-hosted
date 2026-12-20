@@ -1,0 +1,26 @@
+.imagine-asset-dialog{margin:auto;padding:0;border:0;background:transparent;color:var(--atelier-text);width:min(94vw,42rem);max-width:94vw}
+.imagine-asset-dialog::backdrop{background:#0008;backdrop-filter:blur(3px)}
+main .sat-imagine-panel .imagine-graph-canvas{height:clamp(430px,68vh,960px)}
+main .sat-imagine-panel h2{font-weight:600;font-size:1.875rem;line-height:1.2;margin:0}
+main .sat-imagine-panel p{margin-block:0 .5rem}
+main .sat-imagine-panel .sat-node-choices{max-height:min(24rem,50vh);max-width:calc(100vw - 10rem)}
+main .sat-imagine-panel .sat-node-choices button{display:flex;align-items:center;gap:.5rem;width:100%;padding:.5rem .75rem;background:none;border-radius:.5rem;color:var(--atelier-text);text-align:left}
+main .sat-imagine-panel .sat-node-choices button:hover{background:var(--atelier-hover-soft)}
+main .sat-imagine-panel .react-flow__node textarea{font-size:.85rem;line-height:1.5}
+main .sat-imagine-panel .react-flow__node .react-flow__handle{transform:none}
+main .sat-imagine-panel .react-flow__node button:focus-visible{opacity:1}
+main .sat-imagine-panel [aria-label="Graph sessions"]{max-height:calc(100% - 5rem);max-width:min(20rem,calc(100vw - 5rem));overflow:auto}
+main .sat-imagine-panel .imagine-graph-canvas>div.absolute.top-4{height:calc(100% - 1rem);pointer-events:none;max-width:calc(100% - 2rem)}
+main .sat-imagine-panel .imagine-graph-canvas>div.absolute.top-4>*{pointer-events:auto}
+@media(pointer:coarse){.imagine-asset-dialog button[aria-label^="Remove"],.sat-imagine-panel button[aria-label^="Remove"]{opacity:1;pointer-events:auto}}
+
+#workspace #imagine-tabs button{border-radius:999px}
+.sat-imagine-panel .imagine-graph-canvas .react-flow__node .nodrag {max-width:100%}
+@media(max-width:390px){#workspace #imagine-tabs button{padding-inline:.66rem}}
+
+#workspace #reference-choices {display:flex;gap:.5rem;align-items:center;overflow-x:auto;max-width:100%;padding:.25rem}
+#workspace #reference-choices button {flex:none;min-width:3rem;height:3rem;padding:0;border-radius:.875rem;background:var(--atelier-field-bg);color:var(--atelier-text)}
+#workspace #reference-choices button:first-child {padding-inline:.875rem;font-size:.8125rem}
+#workspace #reference-choices button[aria-pressed=true] {outline:2px solid var(--atelier-primary);outline-offset:1px}
+#workspace #reference-choices img {width:3rem;height:3rem;object-fit:cover;border-radius:inherit}
+#workspace #image-references small {display:block;padding:.375rem .25rem;overflow-wrap:anywhere}
