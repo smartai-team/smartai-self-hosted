@@ -114,7 +114,7 @@ try{
  await list.getByText("Pinned",{exact:true}).waitFor({state:"detached"});
  await row.click();
  assert.equal(await list.isVisible(),false);
- await click("Write to @editor");
+ await page.waitForFunction(()=>document.querySelector("#agent-picker").value!=="");
  assert.equal(await page.inputValue("#agent-picker"),agent.id);
  assert.equal(await page.isChecked("#allow-actions"),false);
  assert.equal(await page.isChecked("#allow-project"),false);

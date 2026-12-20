@@ -53,9 +53,13 @@ export function chatHistory(db){
   }
   function earlier(run){
     if(!run.threadId)return [];
-    return db.prepare(`SELECT id,prompt,result,status FROM runs
+    return db.prepare(`SELECT id,prompt,result,status,json_extract(operation,'$.replySizes') AS sizes,
+        (SELECT json_group_array(json_object('name',json_extract(f.value,'$.name'))) FROM json_each(runs.chatFiles) f) AS filenames
+       FROM runs
       WHERE (threadId=? OR id=?) AND rowid<(SELECT rowid FROM runs WHERE id=?)
-      AND feature=? ORDER BY rowid DESC LIMIT 40`).all(run.threadId,run.threadId,run.id,run.feature).reverse();
+      AND feature=? ORDER BY rowid DESC LIMIT 40`).all(run.threadId,run.threadId,run.id,run.feature).reverse().map(({sizes,filenames,...turn})=>({
+        ...turn,files:JSON.parse(filenames),...(sizes?{replySizes:JSON.parse(sizes)}:{})
+      }));
   }
   function running(root){
     return !!db.prepare("SELECT 1 FROM runs WHERE (id=? OR threadId=?) AND status='running' LIMIT 1").get(root,root);

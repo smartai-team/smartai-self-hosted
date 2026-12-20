@@ -235,3 +235,21 @@ main:has(#chat-frame #workspace:not([hidden],.sat-preview-only)){padding:1rem;mi
 #session-panel .new-session{border-radius:.75rem;font-weight:600;color:var(--atelier-primary-strong)}
 #session-panel section p{font-size:.8125rem;color:var(--atelier-text-muted);padding:.25rem}
 #session-panel .session-heading label{display:inline-flex;align-items:center;justify-content:center;margin:0}
+
+#meeting-dialog { margin:auto; width:min(28rem,calc(100% - 2rem)); max-height:88dvh; overflow:auto; padding:1.5rem; color:var(--atelier-text); background:var(--atelier-surface); border-radius:1.5rem; box-shadow:0 24px 66px #0003 }
+#meeting-dialog::backdrop { background:#090a1566; backdrop-filter:blur(4px) }
+#meeting-dialog form { display:block; padding:0; background:none; border:none }
+#meeting-dialog h2 { margin:0 0 1.2rem; font-size:1.4rem; font-weight:650 }
+#meeting-dialog p { color:var(--atelier-text-muted); margin:.8rem 0; font-size:.875rem }
+#meeting-dialog fieldset { border:none; padding:0; max-height:30dvh; overflow:auto; margin:.5rem 0 1rem }
+#meeting-dialog fieldset label { display:flex; align-items:center; gap:.6rem; padding:.65rem .3rem; cursor:pointer; overflow-wrap:anywhere }
+#meeting-dialog fieldset label:hover { background:var(--atelier-hover-soft) }
+#meeting-dialog input[type=checkbox] { width:1rem; height:1rem; flex:none; accent-color:var(--atelier-primary) }
+#meeting-dialog small { margin-left:auto; max-width:50%; font-size:.75rem; color:var(--atelier-text-muted) }
+#meeting-dialog button[type=submit] { float:right; background:var(--atelier-primary); color:white }
+#meeting-dialog button:disabled { opacity:.5 }
+.chat-file-preview { max-width:min(85%,28rem); margin:.3rem 0 .6rem auto; padding:.65rem .9rem; border-radius:1rem; background:var(--atelier-field-bg); overflow-wrap:anywhere }
+.chat-file-preview summary { cursor:pointer; font-size:.875rem }
+.chat-file-preview img { margin-top:.5rem; border-radius:.75rem; max-width:100%; max-height:18rem; object-fit:contain }
+.chat-file-preview pre { max-height:15rem; overflow:auto; white-space:pre-wrap }
+.meeting-speaker { display:flex; align-items:center; gap:.5rem; font-size:.875rem; margin:.8rem 0 .35rem }

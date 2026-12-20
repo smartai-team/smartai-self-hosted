@@ -1,8 +1,31 @@
+import {meetingDialog,filePreviews,renderRound,clearSpeakers} from "./meeting.js";
 import { setupMemory } from "./memory.js";
 import { showBuild } from "./build.js";
 const $ = (id) => document.getElementById(id);
 const memory=setupMemory(api);
-let state;
+let state,meeting,meetingRequest;
+const attachments=()=>window.satChat?.attachments?.()||[];
+const hasDraft=()=>Boolean($("prompt").value.trim()||attachments().length||window.satChat?.attachmentsBusy?.());
+function participants(){
+ return Array.from($("agent-picker").options).filter(o=>!o.disabled).map(o=>({
+    id:o.value||"main",agent:o.dataset.agent||"main",name:o.dataset.name||"Main agent",
+    revision:Number(o.dataset.revision||0),model:o.dataset.model||state.modelId||state.runtime
+ }));
+}
+async function newChat(id="",room=null){
+ if(!providerReady||targetPending||$("submit").disabled||window.satChat?.attachmentsBusy?.())return;
+ if(room&&attachments().length){$("status").textContent="Remove attachments before starting a meeting.";return}
+ if(hasDraft()&&!await window.satConfirm("Move this draft to the new conversation?"))return;
+ const picker=$("agent-picker");
+ if(!Array.from(picker.options).some(o=>o.value===id&&!o.disabled))return;
+ ++displayRequest;clearTimeout(monitoring);
+ $("allow-project").checked=$("allow-actions").checked=false;
+ picker.value=id;meeting=room;displayed=null;
+ clearSpeakers();$("detail").replaceChildren();$("status").textContent="";
+ history.pushState(null,"","/chat");
+ $("chat-intro").hidden=true;
+ updateActionControl();showHistoryPanel();$("prompt").focus();
+}
 const imagineTabs={composer:"composer-tab",generations:"history-tab",graph:"graph-tab",assets:"assets-tab"};
 function readImagineTab(){
   const tab=new URLSearchParams(location.search).get("tab");
@@ -26,7 +49,7 @@ let monitoring;
 let displayRequest = 0;
 let restartChoice;
 const names = {
-  chat: "Chat", agent: "Subagent", sms: "SMS draft", connector: "Connector", workflow: "Workflow", skill: "Skill", delegation: "Agent handoff", pulse: "Pulse",
+  meeting:"Meeting", chat: "Chat", agent: "Subagent", sms: "SMS draft", connector: "Connector", workflow: "Workflow", skill: "Skill", delegation: "Agent handoff", pulse: "Pulse",
   build: "Build",
   imagine: "Imagine",
   factory: "Factory",
@@ -280,6 +303,8 @@ function showHistoryPanel(){
   $("chat-history").hidden=$("workspace").hidden;
   if($("chat-history").hidden)return;
   window.satHistory({
+    newChat,newMeeting:()=>meetingDialog(participants(),room=>newChat("",room)),
+    agents:participants().filter(a=>a.id!=="main"),
     api,open:openSavedRun,active:new URLSearchParams(location.search).get("run"),
     readOnly:previewOnly, version:JSON.stringify(state.runs.map(r=>[r.id,r.status])),
   });
@@ -436,6 +461,7 @@ function showAction(box, run, action) {
 let displayed;
 function chatParent(){
   if(!displayed||displayed.id!==new URLSearchParams(location.search).get("run"))return null;
+  if(meeting)return displayed.feature==="meeting"?displayed.id:null;
   const agent=$("agent-picker").selectedOptions[0];
   if(!agent?.value)return displayed.feature==="chat"?displayed.id:null;
   return displayed.feature==="delegation"&&displayed.operation?.id===agent.value&&
@@ -447,12 +473,37 @@ async function show(id) {
   clearTimeout(monitoring);
   const run = await api("/api/runs/" + id+(route==="chat"?"?thread=1":""));
   if (version !== displayRequest) return;
+  if(route==="chat"&&displayed?.id!==id){
+    if((meeting||run.feature==="meeting")&&hasDraft()){
+      if(attachments().length||window.satChat?.attachmentsBusy?.()||!await window.satConfirm("Move your draft to this conversation?")){
+        history.replaceState(null,"",displayed?"/chat?run="+displayed.id:"/chat");
+        $("status").textContent="Finish your current draft before changing meetings.";
+        showHistoryPanel();return;
+      }
+      if(version!==displayRequest)return;
+    }
+    meeting=run.feature==="meeting"?run.operation:null;
+    $("allow-actions").checked=$("allow-project").checked=false;
+    const picker=$("agent-picker");
+    const target=run.feature==="chat"?"":run.feature==="delegation"?run.operation?.id:undefined;
+    if(meeting)picker.value="";
+    else if(!previewOnly&&!targetPending&&!hasDraft()&&Array.from(picker.options).some(o=>o.value===target&&!o.disabled))
+      picker.value=target;
+    updateActionControl();
+  }
+  clearSpeakers();
   displayed=run;
   const box = $("detail");
   box.replaceChildren();
-  const conversation = ["chat","delegation"].includes(run.feature);
+  const conversation = ["chat","delegation","meeting"].includes(run.feature);
   box.classList.toggle("sat-conversation",conversation);
-  if(route==="chat"&&conversation){
+  if(route==="chat"&&meeting){
+    $("chat-intro").hidden=true;
+    const roster=document.createElement("small");
+    roster.textContent=meeting.members.map(m=>m.name).join(" · ");
+    box.append(roster);
+  }
+  if(route==="chat"&&conversation&&!meeting){
     $("chat-intro").hidden=true;
     const from=document.createElement("small");
     const handle=run.feature==="chat"?"main":run.operation?.agent||"agent";
@@ -468,7 +519,7 @@ async function show(id) {
         reply.textContent="Write to @"+handle;
         reply.onclick=()=>{
           if(picker.disabled||$("submit").disabled)return;
-          if($("prompt").value.trim()){
+          if(hasDraft()){
             $("status").textContent="Save or clear your current draft before switching agents.";
             $("prompt").focus();
             return;
@@ -491,12 +542,18 @@ async function show(id) {
     answer.className=window.satMessageClass(false);
     question.textContent=past.prompt;
     answer.textContent=past.result||past.status;
-    box.append(question,answer);
+    box.append(question);
+    if(past.files?.length){
+      const source=document.createElement("a");source.href="/chat?run="+past.id;
+      source.textContent="Open "+past.files.map(f=>f.name).join(", ");box.append(source);
+    }
+    if(!renderRound(box,meeting,past))box.append(answer);
   }
   const title = document.createElement("h2");
   title.textContent = run.prompt;
   if(conversation && window.satMessageClass) title.className=window.satMessageClass(true);
   box.append(title);
+  filePreviews(box,run.chatFiles);
   if(run.operation?.agentModel){
     const model=document.createElement("small");
     model.textContent=run.operation.name+" · "+billingLabel(run.operation.agentModel)+" · Lightweight";
@@ -511,6 +568,9 @@ async function show(id) {
     }, report);
   }
   if (run.status === "running") {
+    if(meeting&&run.result&&!renderRound(box,meeting,{result:run.result,replySizes:run.operation?.replySizes})){
+      const partial=document.createElement("pre");partial.textContent=run.result;box.append(partial);
+    }
     $("status").textContent = conversation?"Thinking…":"Running " + names[run.feature] + "…";
     monitoring = setTimeout(() => show(id).catch(report), 1000);
     return;
@@ -559,7 +619,7 @@ async function show(id) {
     text.textContent = run.result || (run.error === "RUNTIME_HTTP_404" && run.runtime === "lightweight"
       ? "The provider could not find this model or endpoint for your account. Check access or choose a different model in Settings. Review any completed tools below before starting another run."
       : run.error?.startsWith("CHATGPT_") ? $("status").textContent : run.error);
-    box.append(text);
+    if(!renderRound(box,meeting,{result:run.result,replySizes:run.operation?.replySizes}))box.append(text);
   }
   if (run.tools?.length) {
     const details = document.createElement("details");
@@ -625,10 +685,11 @@ if (route==="chat") {
   $("workspace").insertBefore($("status"),$("run-form"));
   $("workspace").append($("workspace").querySelector(":scope > small"));
   window.satChat?.bind({
-    api, settings:()=>state,
+    api,settings:()=>state,meeting:()=>meeting?.name,
+    images:()=>!meeting&&(state?.runtime==="lightweight"||Boolean($("agent-picker").selectedOptions[0]?.dataset.model)),
     sendVoice:async (id,text,target,revision)=>{
       const agent=$("agent-picker").selectedOptions[0];
-      if(!providerReady||targetPending||target!==agent?.value||revision!==state.revision||
+      if(!providerReady||meeting||hasDraft()||targetPending||target!==agent?.value||revision!==state.revision||
         $("prompt").value.trim()||$("submit").disabled)throw Error("VOICE_TARGET_CHANGED");
       const run=target?await api("/api/operations/run",{id,chatParent:chatParent(),operation:target,revision:Number(agent.dataset.revision),brief:text}):
         await api("/api/runs",{id,chatParent:chatParent(),feature:"chat",prompt:text,settingsRevision:revision,
@@ -686,18 +747,20 @@ async function loadAgents(){
     $("run-form").inert=false;
     history.replaceState(null,"","/chat");
   }
+  showHistoryPanel();
   picker.onchange=async ()=>{
-    if($("prompt").value.trim() && picker.value!==picker.dataset.last){
+    if(hasDraft() && picker.value!==picker.dataset.last){
       const next=picker.value, label=picker.selectedOptions[0]?.dataset.name||"Main agent";
       picker.value=picker.dataset.last||"";
       if(!await window.satConfirm("Move this draft to "+label+"?"))return;
       picker.value=next;
     }
     $("allow-project").checked=$("allow-actions").checked=false;
-    if(displayed && !chatParent()){
+    if(meeting||(displayed && !chatParent())){
+      meeting=null;
       ++displayRequest;clearTimeout(monitoring);
       displayed=null;
-      $("detail").replaceChildren();$("status").textContent="";
+      clearSpeakers();$("detail").replaceChildren();$("status").textContent="";
       history.pushState(null,"","/chat");
       showHistoryPanel();
     }
@@ -709,7 +772,7 @@ function updateActionControl() {
   const chat=$("feature").value==="chat";
   const picker=$("agent-picker");
   if(picker.value||!chat)$("chat-intro").hidden=true;
-  $("agent-target").hidden=!chat||picker.options.length===1;
+  $("agent-target").hidden=!!meeting||!chat||picker.options.length===1;
   picker.dataset.last=picker.value;
   window.satChat?.sync();
   const custom=chat&&picker.value;
@@ -717,7 +780,7 @@ function updateActionControl() {
   $("agent-hint").textContent=!custom?"":chosen?"This agent replies directly using Lightweight.":"The delegate and main agent both use your workspace selection.";
   $("plan-badge").hidden=$("feature").value==="imagine"||!state?.plan?.connected||Boolean(custom&&chosen&&!chosen.startsWith("chatgpt/"));
   $("active").hidden=Boolean(custom)||$("feature").value==="imagine";
-  const eligible = chat&&!custom;
+  const eligible = chat&&!custom&&!meeting;
   $("memory-panel").hidden=!eligible||state?.runtime!=="lightweight"||!state?.modelId;
   $("action-permission").hidden = !eligible;
   $("project-permission").hidden=!eligible && $("feature").value!=="build";
@@ -750,17 +813,44 @@ $("prompt").addEventListener("keydown",event=>{
   if(event.key!=="Enter" || event.shiftKey || event.isComposing || event.keyCode===229 ||
      $("feature").value!=="chat" || !matchMedia("(min-width:768px)").matches)return;
   event.preventDefault();
-  if(event.repeat || !$("prompt").value.trim() || $("submit").disabled || $("run-form").inert)return;
+  if(event.repeat || !hasDraft() || $("submit").disabled || $("run-form").inert)return;
   $("run-form").requestSubmit($("submit"));
 });
 let draftRequest;
 $("run-form").onsubmit = async (event) => {
   event.preventDefault();
   if(!providerReady || targetPending || $("submit").disabled || $("run-button").disabled)return;
+  if(window.satChat?.attachmentsBusy?.())return;
+  if(route==="chat"&&displayed&&["chat","delegation"].includes(displayed.feature)&&!chatParent()){
+    $("status").textContent="This chat has a different recipient or agent version. Start a new chat to send this draft.";
+    return;
+  }
   $("submit").disabled = true;
   const parent=chatParent();
   const feature = $("feature").value,
-    prompt = $("prompt").value.trim();
+    entered=$("prompt").value.trim(),files=attachments(),
+    prompt=entered||(files.length?"Review the attached files.":"");
+  const media=files.length?{attachments:files,settingsRevision:state.revision}:{};
+  const unchanged=()=>!window.satChat?.attachmentsBusy?.()&&entered===$("prompt").value.trim()&&JSON.stringify(attachments())===JSON.stringify(files);
+  if(!prompt){$("submit").disabled=false;return}
+  if(meeting){
+    try{
+      if(files.length)throw Error("Remove attachments before sending to a meeting.");
+      const room=meeting;
+      const members=room.members.map(({id,revision})=>({id,revision}));
+      const message={name:room.name,members,prompt,chatParent:parent,settingsRevision:state.revision,confirm:true};
+      const key=JSON.stringify(message);
+      if(!meetingRequest||meetingRequest.key!==key)meetingRequest={key,id:crypto.randomUUID()};
+      if(!await window.satConfirm("Send this round to "+room.members.map(m=>m.name).join(", ")+"? All "+members.length+" participants can see the discussion. Each generates one reply and may use credits.")||
+          !unchanged()||room!==meeting||parent!==chatParent())return;
+      const run=await api("/api/chat/meetings",{...message,id:meetingRequest.id});
+      meetingRequest=null;
+      if(unchanged())$("prompt").value="";
+      history.pushState(null,"","/chat?run="+run.id);await show(run.id);
+    }catch(error){report(error)}
+    finally{$("submit").disabled=!providerReady;window.satChat?.sync()}
+    return;
+  }
   const pick=feature==="imagine"&&route==="imagine"?selectedReference:undefined;
   if(pick){
     const consent=await window.satConfirm("Send “"+pick.title+"” and your prompt to OpenAI for one image generation? This uses your paid API key. Only the selected still will be sent.");
@@ -779,15 +869,19 @@ $("run-form").onsubmit = async (event) => {
     $("submit").disabled=false;
     return;
   }
+  if(files.length&&($("allow-actions").checked||$("allow-project").checked)){
+    $("status").textContent="Turn off edit permissions before sharing files.";
+    $("submit").disabled=false;return;
+  }
   if(feature==="chat"&&agent?.value){
     const revision=Number(agent.dataset.revision);
-    if(!agentRequest||agentRequest.chatParent!==parent||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
-      agentRequest={id:crypto.randomUUID(),chatParent:parent,operation:agent.value,revision,brief:prompt};
+    if(!agentRequest||JSON.stringify(agentRequest.attachments||[])!==JSON.stringify(files)||agentRequest.chatParent!==parent||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
+      agentRequest={id:crypto.randomUUID(),...media,chatParent:parent,operation:agent.value,revision,brief:prompt};
     $("agent-picker").disabled=true;
     try{
       const run=await api("/api/operations/run",agentRequest);
       agentRequest=null;
-      if($("prompt").value.trim()===prompt){$("prompt").value="";window.satChat?.sync()}
+      if(unchanged()){$("prompt").value="";window.satChat?.clearAttachments?.();window.satChat?.sync()}
       await load();
       history.pushState(null,"","/chat?run="+run.id);
       await show(run.id);
@@ -804,13 +898,13 @@ $("run-form").onsubmit = async (event) => {
   }
   const projectContext=feature==="chat" && route==="chat" && $("read-project").checked;
   if (
-    !draftRequest || draftRequest.chatParent!==parent || projectContext!==draftRequest.projectContext || allowProject!==draftRequest.allowProject ||
+    !draftRequest || JSON.stringify(draftRequest.attachments||[])!==JSON.stringify(files)|| draftRequest.chatParent!==parent || projectContext!==draftRequest.projectContext || allowProject!==draftRequest.allowProject ||
     allowActions !== draftRequest.allowActions ||
     feature !== draftRequest.feature ||
     JSON.stringify(pick?.reference)!==JSON.stringify(draftRequest.reference) ||
     prompt !== draftRequest.prompt
   )
-    draftRequest = { id: crypto.randomUUID(), chatParent:parent,feature, prompt, allowActions, allowProject, projectContext,
+    draftRequest = { id: crypto.randomUUID(),...media, chatParent:parent,feature, prompt, allowActions, allowProject, projectContext,
       ...(pick?{reference:pick.reference,sendImageToOpenAI:true}:{}), memory:feature==="chat"&&state.runtime==="lightweight"?memory.consent():undefined };
   try {
     const run = await api("/api/runs", draftRequest);
@@ -818,7 +912,8 @@ $("run-form").onsubmit = async (event) => {
     $("allow-project").checked=false;
     $("allow-actions").checked = false;
     $("demo-guidance").hidden=true;
-    if((feature!=="imagine" || pick===selectedReference) && prompt===$("prompt").value.trim()){
+    if((feature!=="imagine" || pick===selectedReference) && unchanged()){
+      window.satChat?.clearAttachments?.();
       $("prompt").value = "";
       window.satChat?.sync();
       if(feature==="imagine")offerImageReferences();
@@ -846,7 +941,7 @@ window.addEventListener("popstate", () => {
  if(route==="imagine" && state) { surface=readImagineTab(); initialRunId=undefined; showRuns(); }
  const id=new URLSearchParams(location.search).get("run");
  if(id && /^[a-f0-9-]{36}$/i.test(id)) show(id).catch(report);
- else { ++displayRequest; clearTimeout(monitoring); $("detail").replaceChildren(); $("status").textContent=""; if(route==="chat"&&state)showRuns(); }
+ else { ++displayRequest; clearTimeout(monitoring); displayed=null;meeting=null;updateActionControl();$("detail").replaceChildren(); $("status").textContent=""; if(route==="chat"&&state)showRuns(); }
 });
 
 let opened=null,editingFile=false,fileEpoch=0;

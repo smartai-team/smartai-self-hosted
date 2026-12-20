@@ -1,3 +1,5 @@
+import {withMedia} from "./chat-media.mjs";
+import {meetingTurn} from "./meetings.mjs";
 import { formInstructions } from "./build-records.mjs";
 import { workspaceFiles } from "./workspace-files.mjs";
 import { workspaceOperations, runOperation } from "./operations.mjs";
@@ -164,7 +166,7 @@ export async function execute(
   if(grants.available&&!grants.available(run.operation))throw Error("AGENT_MODEL_UNAVAILABLE");
   // Use the immutable admission record for every step, including Factory handoffs.
   const sat =
-    run.feature === "chat" || (run.feature === "build" && grants.project === true) || (run.runtime === "lightweight" && run.feature !== "imagine")
+    run.feature === "chat" || (run.feature === "build" && grants.project === true) || (run.runtime === "lightweight" && !["imagine","meeting"].includes(run.feature))
       ? await createSatTools(
           workspace,
           run,
@@ -207,6 +209,7 @@ export async function execute(
     prompt: run.prompt,
   };
   switch (run.feature) {
+    case "meeting": return meetingTurn(workspace,run,turn,signal);
     case "chat": {
       const root = env.SAT_AGENT_WORKSPACE || "./workspace";
       const [first, ...lines] = run.prompt.split("\n");
@@ -279,7 +282,7 @@ export async function execute(
       ]);
       // Use user-level context. Saved preferences can never activate a write tool.
       if(grants.recall?.context)history.unshift({role:"user",content:grants.recall.context});
-      const answer = await turn({ ...request, history: sat.standaloneDraft ? [] : history });
+      const answer = await turn(withMedia({ ...request, history: sat.standaloneDraft ? [] : history },run.chatFiles));
       // Render the actual tool evidence with the summary, even when an
       // engine only repeats a reference or omits the step names.
       return { text: [answer, ...sat.receipts.values()].join("\n\n") };

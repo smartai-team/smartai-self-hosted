@@ -1,3 +1,4 @@
+import {withMedia} from "./chat-media.mjs";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { readConnector } from "./integrations.mjs";
@@ -319,7 +320,7 @@ export async function runOperation(workspace, run, turn, root, env, signal) {
           .reverse().flatMap(t=>[{role:"user",content:t.prompt},{role:"assistant",content:t.result}])} : {}),
         assignedModel: def.agentModel,
         session: "sat-worker:" + child.id,
-        prompt: child.prompt,
+        ...withMedia({prompt:child.prompt},run.chatFiles),
         instructions: [
           guidance,
           "Your SAT role is " + def.agent + ".",

@@ -105,7 +105,13 @@ Run `npm ci --ignore-scripts`, `npm run build`, then `npm test`. With Playwright
 
 ## Chat and voice
 
-Choose **+** to add a text file, reference work, choose an agent or change the workspace model. File contents become part of the message and are saved with the chat. The combined limit is 6,000 characters. Check the selected agent before sending. Use **New chat** to start a separate thread. The history panel shows the latest message in each thread under its first title. The view includes up to 40 preceding exchanges and chat context includes up to 12 completed exchanges for the same runtime and model. Automatic preferences can be shared between threads for the same main-agent model.
+Choose **+** to attach files, reference work, choose an agent or change the workspace model. Paste or drop files into the composer. Remove any preview before sending. Each send accepts five files of up to 8 MiB each. Selectable PDF text (up to 100 pages), DOCX body text and plain text share a 24,000-character limit. Scans need text recognition first. JPEG, PNG and WebP images are resized to a maximum of 1,536 pixels and sent as JPEG. Images require a vision-capable model on Lightweight, including agents with a direct model assignment. Combined encoded image data is limited to 2 million characters. Attachments are incompatible with edit grants and meeting rounds.
+
+Extracted text and converted images are saved with the message in the workspace database and sent to the selected provider. Subsequent turns can include the discussion about a file. Attach the file again to send its contents again.
+
+Chat shows existing conversations grouped by agent. Expand the agent to open a subchat or use the **+** beside Direct Agents to reach someone new. Pin a conversation from its menu. **Meetings** lets you select two to six agents. Each confirmed round sends the discussion to each participant's configured model in order. Each reply can incur charges. Completed contributions remain saved if a later participant fails. Meetings do not grant workspace tools.
+
+Use **New chat** to start a separate thread. The history panel shows the latest message in each thread under its first title. The view includes up to 40 preceding exchanges and chat context includes up to 12 completed exchanges for the same runtime and model. Automatic preferences can be shared between threads for the same main-agent model.
 
 The microphone button uses browser dictation where available. The phone button opens voice chat. Use localhost or HTTPS, allow microphone access and select a provider. Voice calls incur separate provider charges. A ChatGPT plan alone does not configure API voice.
 

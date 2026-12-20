@@ -1,3 +1,5 @@
+import {admission as mediaAdmission} from "./chat-media.mjs";
+import {admitMeeting} from "./meetings.mjs";
 import {voiceService} from "./voice.mjs";
 import {chatHistory} from "./chat-history.mjs";
 import {workspaceFiles} from "./workspace-files.mjs";
@@ -36,6 +38,8 @@ const staticFiles = new Map([
   ...["dashboard","chat","build","imagine","factory"].map(path => ["/"+path,["workspace.html","text/html"]]),
   ...["tasks","tasks/list","tasks/calendar","tasks/projects","artifacts"].map(path => ["/"+path,["collections.html","text/html"]]),
   ...["agents","factories","automations","workflows","pulses","skills","connectors","context"].map(path => ["/"+path,["operations.html","text/html"]]),
+  ["/pdf.worker.mjs", ["pdf.worker.mjs","text/javascript",true]],
+  ["/meeting.js", ["meeting.js","text/javascript"]],
   ["/ui.js", ["workspace.js","text/javascript",true]],
   ...["Inter","PlusJakartaSans","PlayfairDisplay"].map(f=>["/"+f+".ttf",[f+".ttf","font/ttf",true]]),
   ["/logo.png", ["logo.png","image/png",true]],
@@ -217,7 +221,7 @@ export function startWorkspace(env = process.env) {
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src blob:; font-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; worker-src 'self'; media-src blob:; font-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     );
     try {
       const path = new URL(req.url, "http://localhost").pathname;
@@ -392,7 +396,7 @@ export function startWorkspace(env = process.env) {
           options: options(),
           restartable: agent!==null ? [] : workspace.db
             .prepare(
-              "SELECT id,feature,runtime,prompt FROM runs WHERE status='running' AND feature NOT IN ('imagine','agent') AND (feature!='build' OR json_extract(operation,'$.buildBase') IS NULL) AND runtime!=(SELECT runtime FROM settings WHERE singleton=1) ORDER BY rowid",
+              "SELECT id,feature,runtime,prompt FROM runs WHERE status='running' AND chatFiles IS NULL AND feature NOT IN ('imagine','agent','meeting') AND (feature!='build' OR json_extract(operation,'$.buildBase') IS NULL) AND runtime!=(SELECT runtime FROM settings WHERE singleton=1) ORDER BY rowid",
             )
             .all(),
           runs,
@@ -463,7 +467,7 @@ export function startWorkspace(env = process.env) {
           "/api/imagine/assets/save","/api/imagine/assets/delete",
           "/api/imagine/graphs/save","/api/imagine/graphs/delete",
           "/api/runtime",
-          "/api/chat/review","/api/chat/memory","/api/chat/voice","/api/chat/pin",
+          "/api/chat/review","/api/chat/memory","/api/chat/voice","/api/chat/meetings","/api/chat/pin",
           "/api/sms/inbound",
           "/api/operations/save",
           "/api/operations/delete",
@@ -500,7 +504,7 @@ export function startWorkspace(env = process.env) {
       const chunks = [];
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > (path === "/api/chat/voice" ? 2900000 : path === "/api/imagine/assets/save" ? 17*1024*1024 :
+        if (size > (["/api/runs","/api/operations/run"].includes(path)?2300000:path === "/api/chat/voice" ? 2900000 : path === "/api/imagine/assets/save" ? 17*1024*1024 :
           path === "/api/imagine/graphs/save" ? 256*1024 : path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : (path==="/api/project/save"||path==="/api/agent-files/save")?400000:path==="/api/operations/save"?160000:32000))
           return reply(413, { error: "REQUEST_TOO_LARGE" });
         chunks.push(chunk);
@@ -513,6 +517,7 @@ export function startWorkspace(env = process.env) {
       }
       if (!body || typeof body !== "object")
         return reply(400, { error: "INVALID_REQUEST" });
+      if(path==="/api/chat/meetings")return reply(...admitMeeting(body,{workspace,operations,chats,available,pending,launch}));
       if(path==="/api/chat/voice"){
         const local=/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(req.headers.host);
         if(req.headers["sec-fetch-site"]!=="same-origin" ||
@@ -617,7 +622,7 @@ export function startWorkspace(env = process.env) {
           }
           const previous = workspace.get(body.id);
           if (previous) {
-            if (previous.operation?.id !== body.operation || previous.prompt !== body.brief)
+            if (previous.operation?.id !== body.operation || previous.prompt !== body.brief || JSON.stringify(previous.chatFiles??[])!==JSON.stringify(body.attachments??[]))
               return reply(409, { error: "REQUEST_ID_IN_USE" });
             return reply(200, previous);
           }
@@ -626,10 +631,12 @@ export function startWorkspace(env = process.env) {
           if((assignedModels(def).some(Boolean)||body.revision!==undefined)&&body.revision!==def.revision)return reply(409,{error:"AGENT_CHANGED_RELOAD"});
           if(!available(def))return reply(409,{error:"AGENT_MODEL_UNAVAILABLE"});
           if (pending.size >= 8) return reply(429, { error: "WORKSPACE_BUSY" });
+          const media=mediaAdmission(body,workspace.settings(),def);
+          if(media.error)return reply(409,{error:media.error});
           const thread=def.kind==="delegation"?chats.thread(body.id,body.chatParent,def):null;
           if(thread===false)return reply(409,{error:"CHAT_CHANGED"});
           if(thread && chats.running(thread))return reply(409,{error:"CHAT_IN_PROGRESS"});
-          const { run } = workspace.admit(body.id, def.kind, body.brief, def,thread);
+          const { run } = workspace.admit(body.id, def.kind, body.brief, def,thread,media.files);
           if (!run) return reply(409, { error: "SELECT_RUNTIME_FIRST" });
           launch(run);
           return reply(202, run);
@@ -800,11 +807,13 @@ export function startWorkspace(env = process.env) {
         if(reference.error)return reply(reference.status,{error:reference.error});
         if(reference.operation)edit=reference.operation;
       }
+      const media=mediaAdmission(body,workspace.settings());
+      if(media.error)return reply(409,{error:media.error});
       const thread=body.feature==="chat"?chats.thread(body.id,body.chatParent):null;
       if(thread===false)return reply(409,{error:"CHAT_CHANGED"});
-      const { added, run } = workspace.admit(body.id, body.feature, prompt, edit,thread);
+      const { added, run } = workspace.admit(body.id, body.feature, prompt, edit,thread,media.files);
       if (!run) return reply(409, { error: "SELECT_RUNTIME_FIRST" });
-      if (run.prompt !== prompt || run.feature !== body.feature ||
+      if (run.prompt !== prompt || run.feature !== body.feature || JSON.stringify(run.chatFiles??null)!==JSON.stringify(media.files) ||
           run.operation?.buildBase !== body.buildBase || run.operation?.localEdit)
         return reply(409, { error: "REQUEST_ID_IN_USE" });
       if (added) {

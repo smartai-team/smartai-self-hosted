@@ -1,3 +1,4 @@
+import {AgentAvatar} from "../agents/AgentAvatar";
 import { mountChat } from "./ChatControls";
 import { mountHistory } from "./History";
 import { BuildPicker } from "./BuildPicker";
@@ -56,6 +57,11 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
   }
   Object.assign(window, {
     satMessageClass: messageClass,
+    satSpeaker:(el:HTMLElement,agent:string,name:string)=>{
+      const root=createRoot(el);
+      root.render(<><AgentAvatar agentId={agent} size="sm"/><strong>{name}</strong></>);
+      return ()=>root.unmount();
+    },
     satImages: imagine ? mountGallery() : undefined,
   });
 }

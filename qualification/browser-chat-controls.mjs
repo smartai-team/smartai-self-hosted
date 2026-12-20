@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from "fflate";
 // Disposable connected workspace. No external requests, actual microphone or provider secrets.
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -191,15 +192,16 @@ try {
     mimeType: "text/plain",
     buffer: Buffer.from("Launch notes"),
   });
-  await page.waitForFunction(() =>
-    document.querySelector("#prompt").value.includes("Launch notes"),
-  );
+  await page.getByLabel("Remove agenda.txt").waitFor();
+  assert.match(await page.inputValue("#prompt"), /Review agenda/);
+  await snap("chat-file");
   await page.click("#submit");
   await page.getByText("Saved reply 1", { exact: true }).waitFor();
   await page.fill("#prompt", "Follow up");
   await page.press("#prompt", "Enter");
   await page.getByText("Saved reply 2", { exact: true }).waitFor();
-  assert.match(turns[1], /Launch notes/);
+  assert.match(turns[0], /Launch notes/);
+  assert.doesNotMatch(turns[1], /Launch notes/);
   await page.reload();
   await page.getByText("Saved reply 2", { exact: true }).waitFor();
   assert.equal(await page.locator("#detail pre").count(), 2);
@@ -263,6 +265,69 @@ try {
   assert.equal(await page.evaluate(() => window.mics), 0);
   assert.equal(calls.filter((x) => x.endsWith("/live/sessions")).length, 1);
   assert.equal(calls.filter((x) => x.includes("/text-to-speech/")).length, 1);
+  await click("Create meeting");
+  await page.getByRole("checkbox", { name: /Editor/ }).check();
+  await page.fill("#meeting-dialog [name=title]", "Editorial sync");
+  await snap("chat-meeting");
+  await click("Start meeting");
+  await page.fill("#prompt", "Check the draft");
+  await page.click("#submit");
+  await click("Cancel");
+  assert.equal(turns.length, 4);
+  await page.click("#submit");
+  await click("Confirm");
+  await page
+    .locator("#detail")
+    .getByText(/Saved reply 6/)
+    .waitFor();
+  assert.match(turns[5], /Saved reply 5/);
+  await page.fill("#prompt", "Add a note");
+  await page.click("#submit");
+  await click("Confirm");
+  await page
+    .locator("#detail")
+    .getByText(/Saved reply 8/)
+    .waitFor();
+  assert.match(turns[6], /Check the draft/);
+  await page.reload();
+  await page
+    .locator("#detail")
+    .getByText(/Saved reply 8/)
+    .waitFor();
+  await snap("chat-meeting-saved");
+  await page.getByText("＋ New chat", { exact: true }).click();
+  // Actual Chrome PDF, DOCX and image parsers, workspace, SQLite and
+  // model adapter. Only the external provider response is simulated.
+  const documentPage = await browser.newPage();
+  await documentPage.setContent("<p>Receipt sample</p>");
+  const pdf = await documentPage.pdf();
+  await documentPage.close();
+  const xml =
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Report body</w:t></w:r></w:p></w:body></w:document>';
+  await page.locator("#chat-plus input[type=file]").setInputFiles([
+    {
+      name: "Report.docx",
+      mimeType: "application/zip",
+      buffer: Buffer.from(zipSync({ "word/document.xml": strToU8(xml) })),
+    },
+    { name: "Receipt.pdf", mimeType: "application/pdf", buffer: pdf },
+    {
+      name: "Sample.png",
+      mimeType: "image/png",
+      buffer: await page.locator("#submit").screenshot(),
+    },
+  ]);
+  await page.getByLabel("Remove Sample.png").waitFor();
+  await page.getByLabel("Remove Receipt.pdf").waitFor();
+  await page.click("#submit");
+  await page.getByText("Saved reply 9", { exact: true }).waitFor();
+  assert.match(turns[8], /Receipt sample/);
+  assert.match(turns[8], /Report body/);
+  assert.match(turns[8], /image\/jpeg/);
+  await page.reload();
+  await page.locator(".chat-file-preview img").waitFor();
+  assert.equal(await page.locator(".chat-file-preview").count(), 3);
+  await snap("chat-attachments");
   await page.setViewportSize({ width: 375, height: 812 });
   await menu.click();
   await root.getByText("Agents").click();
