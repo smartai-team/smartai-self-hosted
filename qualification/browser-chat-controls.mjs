@@ -241,15 +241,21 @@ try {
   await page.getByLabel("Transcript").waitFor();
   assert.equal(turns.length, 3);
   await page.getByLabel("Transcript").fill("Edited voice note");
-  const originalChat=page.url();
+  const originalChat = page.url();
   await page.goBack();
   await click("Send to Main agent and read aloud");
   await page.getByText(/The chat changed/).waitFor();
-  assert.equal(turns.length,3);
-  assert.equal(await page.getByLabel("Transcript").inputValue(),"Edited voice note");
+  assert.equal(turns.length, 3);
+  assert.equal(
+    await page.getByLabel("Transcript").inputValue(),
+    "Edited voice note",
+  );
   await page.goForward();
   await page.waitForURL(originalChat);
-  await page.locator("#detail").getByText("Saved reply 3",{exact:true}).waitFor();
+  await page
+    .locator("#detail")
+    .getByText("Saved reply 3", { exact: true })
+    .waitFor();
   const requestIds = [];
   await page.route("**/api/runs", async (route) => {
     requestIds.push(route.request().postDataJSON().id);
@@ -269,11 +275,18 @@ try {
   assert.equal(requestIds[0], requestIds[1]);
   assert.equal(turns.length, 4);
   await page.getByText("Saved reply 4", { exact: true }).waitFor();
+  await click("Record message");
+  await click("Stop and transcribe");
+  await page.getByLabel("Transcript").fill("Follow-up voice note");
+  await click("Send to Main agent and read aloud");
+  await page.getByText("Saved reply 5", { exact: true }).waitFor();
+  assert.match(turns[4], /Edited voice note/);
+  assert.equal(turns.length, 5);
   await click("Disconnect");
   await click("Close voice chat");
   assert.equal(await page.evaluate(() => window.mics), 0);
   assert.equal(calls.filter((x) => x.endsWith("/live/sessions")).length, 1);
-  assert.equal(calls.filter((x) => x.includes("/text-to-speech/")).length, 1);
+  assert.equal(calls.filter((x) => x.includes("/text-to-speech/")).length, 2);
   await click("Create meeting");
   await page.getByRole("checkbox", { name: /Editor/ }).check();
   await page.fill("#meeting-dialog [name=title]", "Editorial sync");
@@ -282,26 +295,26 @@ try {
   await page.fill("#prompt", "Check the draft");
   await page.click("#submit");
   await click("Cancel");
-  assert.equal(turns.length, 4);
+  assert.equal(turns.length, 5);
   await page.click("#submit");
   await click("Confirm");
   await page
     .locator("#detail")
-    .getByText(/Saved reply 6/)
+    .getByText(/Saved reply 7/)
     .waitFor();
-  assert.match(turns[5], /Saved reply 5/);
+  assert.match(turns[6], /Saved reply 6/);
   await page.fill("#prompt", "Add a note");
   await page.click("#submit");
   await click("Confirm");
   await page
     .locator("#detail")
-    .getByText(/Saved reply 8/)
+    .getByText(/Saved reply 9/)
     .waitFor();
-  assert.match(turns[6], /Check the draft/);
+  assert.match(turns[7], /Check the draft/);
   await page.reload();
   await page
     .locator("#detail")
-    .getByText(/Saved reply 8/)
+    .getByText(/Saved reply 9/)
     .waitFor();
   await snap("chat-meeting-saved");
   await page.getByText("＋ New chat", { exact: true }).click();
@@ -329,10 +342,10 @@ try {
   await page.getByLabel("Remove Sample.png").waitFor();
   await page.getByLabel("Remove Receipt.pdf").waitFor();
   await page.click("#submit");
-  await page.getByText("Saved reply 9", { exact: true }).waitFor();
-  assert.match(turns[8], /Receipt sample/);
-  assert.match(turns[8], /Report body/);
-  assert.match(turns[8], /image\/jpeg/);
+  await page.getByText("Saved reply 10", { exact: true }).waitFor();
+  assert.match(turns[9], /Receipt sample/);
+  assert.match(turns[9], /Report body/);
+  assert.match(turns[9], /image\/jpeg/);
   await page.reload();
   await page.locator(".chat-file-preview img").waitFor();
   assert.equal(await page.locator(".chat-file-preview").count(), 3);

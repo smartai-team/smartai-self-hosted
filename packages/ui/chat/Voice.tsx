@@ -6,14 +6,14 @@ type Props = {
   agent: string;
   target: string;
   revision: number;
-  thread: string | null;
+  thread: () => string | null;
   send: (
     id: string,
     text: string,
     target: string,
     revision: number,
     thread: string | null,
-  ) => Promise<string>;
+  ) => Promise<{ id: string; thread: string }>;
   close: () => void;
 };
 const labels = { openai: "OpenAI (GPT)", elevenlabs: "ElevenLabs" };
@@ -53,7 +53,12 @@ export function Voice({ agent, target, revision, thread, send, close }: Props) {
   const [transcript, review] = useState(""),
     [muted, mute] = useState(false);
   const pending = useRef<{ text: string; id: string } | null>(null);
-  const [destination] = useState({ agent, target, revision, thread });
+  const [destination, advance] = useState(() => ({
+    agent,
+    target,
+    revision,
+    thread: thread(),
+  }));
   const connection = providers?.[provider];
   const audio = useRef<HTMLAudioElement>(null);
   const ref = useRef<{
@@ -152,6 +157,16 @@ export function Voice({ agent, target, revision, thread, send, close }: Props) {
   }
   async function start() {
     if (!connection || status) return;
+    if (
+      provider === "elevenlabs" &&
+      (!destination.thread ||
+        thread() !== destination.thread ||
+        target !== destination.target ||
+        revision !== destination.revision)
+    ) {
+      error("The chat changed. Close voice and check the current agent.");
+      return;
+    }
     error("");
     stage("Allow microphone access…");
     const call = ref.current,
@@ -262,7 +277,7 @@ export function Voice({ agent, target, revision, thread, send, close }: Props) {
     error("");
     stage("Waiting for " + destination.agent + "…");
     try {
-      const id = await send(
+      const { id, thread: next } = await send(
         pending.current.id,
         text,
         destination.target,
@@ -270,6 +285,7 @@ export function Voice({ agent, target, revision, thread, send, close }: Props) {
         destination.thread,
       );
       acknowledged = true;
+      advance({ ...destination, thread: next });
       pending.current = null;
       review("");
       for (let i = 0; i < 120 && !signal.aborted; i++) {

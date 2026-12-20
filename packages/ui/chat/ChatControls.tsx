@@ -39,7 +39,7 @@ type Bridge = {
     target: string,
     revision: number,
     destination: string | null,
-  ) => Promise<string>;
+  ) => Promise<{ id: string; thread: string }>;
   api: (url: string, body?: unknown) => Promise<any>;
 };
 type Item = {
@@ -498,7 +498,7 @@ function Controls({
             agent={label}
             target={picker.value}
             revision={state.revision}
-            thread={bridge.voiceDestination()}
+            thread={bridge.voiceDestination}
             send={bridge.sendVoice}
             close={() => setVoice(false)}
           />,

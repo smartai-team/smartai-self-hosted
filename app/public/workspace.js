@@ -704,8 +704,12 @@ if (route==="chat") {
       const run=target?await api("/api/operations/run",{id,chatParent:chatParent(),operation:target,settingsRevision:revision,revision:Number(agent.dataset.revision),brief:text}):
         await api("/api/runs",{id,chatParent:chatParent(),feature:"chat",prompt:text,settingsRevision:revision,
           projectContext:$("read-project").checked,memory:state.runtime==="lightweight"?memory.consent():undefined});
-      openSavedRun(run.id);
-      return run.id;
+      // Advance only the acknowledged thread. Navigation during delivery
+      // must not pull the owner back or switch a subsequent recording.
+      const next=JSON.parse(destination);
+      next[0]=run.id;
+      if(destination===voiceDestination()&&agent===$("agent-picker").selectedOptions[0])openSavedRun(run.id);
+      return {id:run.id,thread:JSON.stringify(next)};
     },
     selectModel:async modelId=>{
       await api("/api/runtime",{runtime:state.runtime,revision:state.revision,modelId});
