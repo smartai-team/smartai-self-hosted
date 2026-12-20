@@ -85,3 +85,18 @@ test("duplicate checks are refused until the previous request completes", async 
   assert.deepEqual(await pending, [200,{status:"model"}]);
   assert.deepEqual(await checkProvider(base, config, async () => Response.json({id:"gpt-4.1-mini"})), [200,{status:"model"}]);
 });
+
+test("subscription credentials never qualify for API model checks or direct replies", async () => {
+  const {resolveDirect} = await import("../dist/runtime/direct.js");
+  let sent = 0;
+  const model = cases[1][0];
+  for (const key of ["sk-ant-oat-fake-token", "sk-ant-ort-fake-token"]) {
+    const config = { ANTHROPIC_API_KEY:key, SAT_AGENT_ANTHROPIC_API_KEY:key };
+    for (const source of ["workspace","additional"]) {
+      const result = await checkProvider({source,model},config,async()=>{ sent++; });
+      assert.deepEqual(result,[200,{status:"key"}]);
+    }
+    assert.throws(()=>resolveDirect(config,model),/RUNTIME_NOT_CONFIGURED/);
+  }
+  assert.equal(sent,0);
+});

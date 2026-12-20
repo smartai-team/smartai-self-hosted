@@ -13,7 +13,7 @@ const lookups = {
 };
 
 function matchesProvider(provider, key) {
-  if (!/^[A-Za-z0-9_.-]{16,480}$/.test(key) || /^(sk-ant-oat|sk-admin-|eyJ)/.test(key))
+  if (!/^[A-Za-z0-9_.-]{16,480}$/.test(key) || /^(sk-ant-(?:oat|ort)|sk-admin-|eyJ)/.test(key))
     return false;
   for (const [prefix, owner] of [
     ["sk-proj-", "openai"], ["sk-svcacct-", "openai"], ["sk-or-", "openrouter"],

@@ -44,7 +44,7 @@ def valid_key(provider, key):
     # No dotenv syntax. Reject recognizable keys pasted into another provider's field.
     if not isinstance(key, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{16,480}', key):
         return False
-    if key.startswith(('sk-ant-oat', 'sk-admin-', 'eyJ')):
+    if key.startswith(('sk-ant-oat', 'sk-ant-ort', 'sk-admin-', 'eyJ')):
         return False
     for prefix, owner in [('sk-proj-', 'openai'), ('sk-svcacct-', 'openai'),
                           ('sk-or-', 'openrouter'), ('sk-ant-', 'anthropic'),

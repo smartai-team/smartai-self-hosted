@@ -238,6 +238,7 @@ class SetupTests(unittest.TestCase):
                            ('google/gemini-4-neon', 'sk-'), ('https://example.com', 'sk-'),
                            ('moonshot/kimi-k3', 'sk-proj-'), ('google/gemini-4-neon', 'abcd.'),
                            ('anthropic/claude-sonnet-5-5', 'sk-ant-oat01-'),
+                           ('anthropic/claude-sonnet-5-5', 'sk-ant-ort01-'),
                            ('openrouter/other/unknown', 'sk-or-')]:
             self.data.update(model=model, key=key+'x'*24)
             self.assertEqual(self.request()[0], 400)

@@ -22,10 +22,10 @@ export function availableModels(env: NodeJS.ProcessEnv) {
     !list.includes(preferred)
   )
     list.push(preferred);
-  const models = list.map((id) => ({
-    id,
-    configured: !!env[providers[id.split("/")[0]][0]]?.trim(),
-  }));
+  const models = list.map((id) => {
+    const key = env[providers[id.split("/")[0]][0]]?.trim();
+    return { id, configured: !!key && !/^sk-ant-(?:oat|ort)/.test(key) };
+  });
   const initial =
     models.find((m) => m.id === preferred && m.configured) ??
     models.find((m) => m.configured);
