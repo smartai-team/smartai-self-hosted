@@ -32,11 +32,13 @@ type Bridge = {
   ready: () => boolean;
   meeting: () => string | undefined;
   images: () => boolean;
+  voiceDestination: () => string | null;
   sendVoice: (
     id: string,
     text: string,
     target: string,
     revision: number,
+    destination: string | null,
   ) => Promise<string>;
   api: (url: string, body?: unknown) => Promise<any>;
 };
@@ -496,6 +498,7 @@ function Controls({
             agent={label}
             target={picker.value}
             revision={state.revision}
+            thread={bridge.voiceDestination()}
             send={bridge.sendVoice}
             close={() => setVoice(false)}
           />,

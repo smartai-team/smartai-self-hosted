@@ -79,6 +79,21 @@ try{
  await click("Load older chats");
  await oldest.waitFor();
  assert.equal(await list.getByRole("button",{name:"New chat with @archivist"}).count(),0);
+ // Selecting a conversation changes the URL before the saved turn arrives.
+ // Enter must never send to Main during that gap or after an interrupted load.
+ let release;
+ const delayed=new Promise(resolve=>release=resolve);
+ const match="**/api/runs/"+second.id+"*";
+ await page.route(match,async route=>{await delayed;await route.abort()});
+ await row.click();
+ await page.fill("#prompt","Keep this here");
+ await page.press("#prompt","Enter");
+ await page.getByText(/Wait for the conversation/).waitFor();
+ release();
+ await page.unroute(match);
+ await page.fill("#prompt","");
+ await click("＋ New chat");
+ assert.deepEqual(writes,[]);
  await page.fill("#prompt","Unsent draft");
  await list.getByRole("button",{name:"Session options"}).first().click();
  await click("Pin session");
@@ -134,6 +149,11 @@ try{
  await meetingRow.click();
  await page.locator("#detail").getByText("Editor · Writer",{exact:true}).waitFor();
  assert.deepEqual(writes,["/api/chat/pin","/api/chat/pin"]);
+ const stale=await page.evaluate(async({operation,revision})=>{
+ const res=await fetch("/api/operations/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:crypto.randomUUID(),operation,brief:"stale",revision,settingsRevision:999999,chatParent:null})});
+ return [res.status,(await res.json()).error];
+ },{operation:agent.id,revision:agent.revision});
+ assert.deepEqual(stale,[409,"SETTINGS_CHANGED"]);
  assert.equal(external,0);
  assert.deepEqual(errors,[]);
  console.log("Passed grouped chat history, meeting rows, archived chats, persistent pin/unpin, draft preservation, browser back, mobile and zero provider calls.");

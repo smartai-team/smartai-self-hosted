@@ -631,6 +631,8 @@ export function startWorkspace(env = process.env) {
           if((assignedModels(def).some(Boolean)||body.revision!==undefined)&&body.revision!==def.revision)return reply(409,{error:"AGENT_CHANGED_RELOAD"});
           if(!available(def))return reply(409,{error:"AGENT_MODEL_UNAVAILABLE"});
           if (pending.size >= 8) return reply(429, { error: "WORKSPACE_BUSY" });
+          if(body.settingsRevision!==undefined && body.settingsRevision!==workspace.settings().revision)
+            return reply(409,{error:"SETTINGS_CHANGED"});
           const media=mediaAdmission(body,workspace.settings(),def);
           if(media.error)return reply(409,{error:media.error});
           const thread=def.kind==="delegation"?chats.thread(body.id,body.chatParent,def):null;

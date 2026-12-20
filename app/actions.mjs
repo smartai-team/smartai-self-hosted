@@ -244,7 +244,7 @@ export async function execute(
       // action from history, a model answer, file text, or a slash command.
       const requestText = run.prompt.trim().replace(/^please\s+/i, "");
       const ids = requestText.match(/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/gi) || [];
-      if (!startChild && ids.length === 1 && /\bfactory\b/i.test(requestText) &&
+      if (!run.chatFiles && !startChild && ids.length === 1 && /\bfactory\b/i.test(requestText) &&
           /\b(?:steps?|results?|receipts?|handoffs?)\b/i.test(requestText) &&
           /^(?:what|show|read|list|check|tell me)\b/i.test(requestText)) {
         const id = ids[0].toLowerCase();

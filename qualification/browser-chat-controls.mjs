@@ -241,6 +241,15 @@ try {
   await page.getByLabel("Transcript").waitFor();
   assert.equal(turns.length, 3);
   await page.getByLabel("Transcript").fill("Edited voice note");
+  const originalChat=page.url();
+  await page.goBack();
+  await click("Send to Main agent and read aloud");
+  await page.getByText(/The chat changed/).waitFor();
+  assert.equal(turns.length,3);
+  assert.equal(await page.getByLabel("Transcript").inputValue(),"Edited voice note");
+  await page.goForward();
+  await page.waitForURL(originalChat);
+  await page.locator("#detail").getByText("Saved reply 3",{exact:true}).waitFor();
   const requestIds = [];
   await page.route("**/api/runs", async (route) => {
     requestIds.push(route.request().postDataJSON().id);

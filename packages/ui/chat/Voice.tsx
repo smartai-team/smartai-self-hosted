@@ -6,11 +6,13 @@ type Props = {
   agent: string;
   target: string;
   revision: number;
+  thread: string | null;
   send: (
     id: string,
     text: string,
     target: string,
     revision: number,
+    thread: string | null,
   ) => Promise<string>;
   close: () => void;
 };
@@ -19,7 +21,13 @@ const keys = {
   openai: "https://platform.openai.com/api-keys",
   elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
 };
+const secureVoice =
+  window.isSecureContext &&
+  (location.protocol === "https:" ||
+    (location.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)));
 async function voiceRequest(body?: object, signal?: AbortSignal) {
+  if (!secureVoice) throw Error("SECURE_ORIGIN_REQUIRED");
   const response = await fetch("/api/chat/voice", {
     signal,
     ...(body
@@ -35,7 +43,7 @@ async function voiceRequest(body?: object, signal?: AbortSignal) {
   return data;
 }
 
-export function Voice({ agent, target, revision, send, close }: Props) {
+export function Voice({ agent, target, revision, thread, send, close }: Props) {
   const modal = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null);
   const [providers, update] = useState<Config>(),
@@ -45,7 +53,7 @@ export function Voice({ agent, target, revision, send, close }: Props) {
   const [transcript, review] = useState(""),
     [muted, mute] = useState(false);
   const pending = useRef<{ text: string; id: string } | null>(null);
-  const [destination] = useState({ agent, target, revision });
+  const [destination] = useState({ agent, target, revision, thread });
   const connection = providers?.[provider];
   const audio = useRef<HTMLAudioElement>(null);
   const ref = useRef<{
@@ -102,6 +110,11 @@ export function Voice({ agent, target, revision, send, close }: Props) {
   }
   useEffect(() => {
     modal.current!.showModal();
+    if (!secureVoice) {
+      stage("");
+      error("Open this workspace over HTTPS or localhost to connect voice.");
+      return;
+    }
     const { signal } = ref.current.controller;
     voiceRequest(undefined, signal)
       .then((config: Config) => {
@@ -254,6 +267,7 @@ export function Voice({ agent, target, revision, send, close }: Props) {
         text,
         destination.target,
         destination.revision,
+        destination.thread,
       );
       acknowledged = true;
       pending.current = null;
