@@ -83,7 +83,7 @@ export function chatMemory(db) {
       : {
           model,
           revision: 0,
-          mode: "off",
+          mode: "auto",
           cutoff: 0,
           entries: [],
           document: emptyDocument(),

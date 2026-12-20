@@ -270,9 +270,9 @@ export async function execute(
       }
       const rows = workspace.db
         .prepare(
-          "SELECT prompt,result FROM runs WHERE feature='chat' AND status='complete' AND runtime=? AND modelId IS ? AND rowid>? ORDER BY rowid DESC LIMIT 12",
+          "SELECT prompt,result FROM runs WHERE feature='chat' AND status='complete' AND runtime=? AND modelId IS ? AND rowid>? AND (threadId IS ? OR id=?) ORDER BY rowid DESC LIMIT 12",
         )
-        .all(run.runtime,run.modelId??null,grants.recall?.cutoff??0);
+        .all(run.runtime,run.modelId??null,grants.recall?.cutoff??0,run.threadId??null,run.threadId??null);
       const history = rows.reverse().flatMap((r) => [
         { role: "user", content: r.prompt },
         { role: "assistant", content: r.result },

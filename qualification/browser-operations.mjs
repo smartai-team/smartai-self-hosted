@@ -109,11 +109,14 @@ try {
     .getByRole("button", { name: "Stop schedule" })
     .waitFor({ state: "detached" });
   await page.goto(base);
+  await page.click("[aria-label=\"Chat settings\"]");
   await page.locator("#allow-actions").check();
+  await page.click("#close-preferences");
   await page
     .locator("#prompt")
     .fill("Prepare an artifact, request approval to publish it and schedule the pulse");
   await page.locator("#submit").click();
+  await page.getByRole("button",{name:"Confirm",exact:true}).click();
   await page.getByText("Review both changes.").waitFor();
   await page.getByText(/Anyone with the link/).waitFor();
   await page.getByRole("button", { name: "Publish publicly" }).click();

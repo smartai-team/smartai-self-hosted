@@ -19,6 +19,8 @@ try {
     assert.equal(new URL(url).hostname, "api.anthropic.com");
     const body = JSON.parse(init.body);
     const messages = JSON.stringify(body.messages);
+    assert.ok(body.tools.some(t=>t.name==="sat_project_files"));
+    assert.ok(!body.tools.some(t=>["sat_apply_patch","sat_save_file","sat_run_code"].includes(t.name)));
     if (++round === 2) {
       assert.match(messages, /Saved preferences/);
       assert.match(messages, /British spelling/);
@@ -92,10 +94,14 @@ try {
   await page.goto(origin);
   await page.locator("#prompt").waitFor();
   assert.equal(await page.locator("#setup").isVisible(), false);
-  await page.click("#memory-title");
-  await page.selectOption("#memory-mode", "auto");
-  await page.getByText("Updated.", { exact: false }).waitFor();
+  const settings=async()=>{
+    await page.getByRole("button",{name:"Chat settings",exact:true}).click();
+    if (!await page.locator("#memory-panel").evaluate(el=>el.open))await page.click("#memory-title");
+  };
+  assert.equal(await page.locator("#memory-panel").isVisible(),false);
+  assert.equal(await page.inputValue("#memory-mode"),"auto");
   async function chat(prompt, reply) {
+    if(await page.isVisible("#chat-preferences"))await page.click("#close-preferences");
     await page.fill("#prompt", prompt);
     await page.click("#submit");
     await page
@@ -104,9 +110,9 @@ try {
       .waitFor();
   }
   await chat("I prefer British spelling.", "initial reply");
-  await page.getByText("Saved to memory · Review").click();
+  assert.equal(await page.getByText("Saved to memory · Review").count(),0);
   await page.reload();
-  await page.click("#memory-title");
+  await settings();
   await page
     .locator("#memory-list")
     .getByText("I prefer British spelling", { exact: true })
@@ -115,10 +121,12 @@ try {
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await page.getByText("Previous turns will no longer be included.").waitFor();
   await chat("How should the greeting read?", "receipt 2");
+  await settings();
   await page.getByRole("button", { name: "Forget", exact: true }).click();
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await page.getByText("Forgot this memory.").waitFor();
   await chat("Try again", "receipt 3");
+  await settings();
   await page.click("#memory-import");
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await page.getByText("Preview only.", { exact: false }).waitFor();
@@ -126,6 +134,7 @@ try {
   await page.click("#memory-write");
   await page.getByText("Saved MEMORY.md locally.", { exact: false }).waitFor();
   await chat("When is launch?", "receipt 4");
+  await settings();
   await page.check("#memory-enabled");
   await page.getByText("Updated MEMORY.md access.", { exact: false }).waitFor();
   await page.check("#memory-suggest");
@@ -138,7 +147,7 @@ try {
   await page.click("#memory-accept");
   await page.getByText("Applied edit.", { exact: false }).waitFor();
   await page.reload();
-  await page.click("#memory-title");
+  await settings();
   assert.match(await page.inputValue("#memory-markdown"), /Pacific/);
   assert.equal(await readFile(join(dir, "MEMORY.md"), "utf8"), mounted);
   const download = page.waitForEvent("download");
@@ -150,6 +159,7 @@ try {
     mounted.replace("UTC", "Pacific time"),
   );
   await chat("Which launch zone?", "receipt 7");
+  await settings();
   await page.click("#memory-clear");
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await page.getByText("All memories forgotten.").waitFor();

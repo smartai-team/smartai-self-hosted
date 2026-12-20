@@ -183,6 +183,7 @@ function SettingsTabs(){
  return <><div className="flex flex-wrap items-center gap-2" role="group" aria-label="Settings">
   {(["Models","Advanced"] as const).map(label=><button key={label} type="button" aria-pressed={tab===label.toLowerCase()} className={tabClass(tab===label.toLowerCase())} onClick={()=>{location.hash=label.toLowerCase()}}>{label}</button>)}
  </div>
+ {tab==="advanced"&&<a className="text-sm font-semibold" href="/chat#preferences">Chat settings →</a>}
  {tab==="models"&&<PageTitleWithInfo title="Models" info="Choose a model and runtime configured on this server."/>}</>
 }
 function Appearance(){
@@ -261,6 +262,7 @@ import {EmptyChat} from "./components/CollectionViews"
 if(active==="/chat")mount("chat-intro",<EmptyChat onStart={()=>{
  const prompt=document.querySelector<HTMLTextAreaElement>("#prompt")!
  if(!prompt.value)prompt.value="Give me a quick tour of what you can do"
+ prompt.dispatchEvent(new Event("input"))
  prompt.focus()
  prompt.scrollIntoView({block:"center"})
 }}/>)

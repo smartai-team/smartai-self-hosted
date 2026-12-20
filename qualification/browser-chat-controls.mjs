@@ -1,0 +1,262 @@
+// Disposable connected workspace. No external requests, actual microphone or provider secrets.
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import { startWorkspace } from "../app/server.mjs";
+import { workspaceOperations } from "../app/operations.mjs";
+import { openWorkspace } from "../app/store.mjs";
+const { chromium } = await import(
+  process.env.SAT_PLAYWRIGHT_MODULE || "playwright"
+);
+const dir = await mkdtemp(join(tmpdir(), "sat-controls-")),
+  password = randomUUID(),
+  original = globalThis.fetch;
+let server, browser;
+try {
+  const ws = openWorkspace(dir, "anthropic/claude-sonnet-5-5"),
+    ops = workspaceOperations(ws.db);
+  ops.save(randomUUID(), 0, {
+    kind: "delegation",
+    agent: "editor",
+    name: "Editor",
+    instructions: "Edit",
+  });
+  ops.save(randomUUID(), 0, {
+    kind: "project",
+    name: "Launch",
+    body: "Review the launch",
+  });
+  ops.save(randomUUID(), 0, {
+    kind: "task",
+    name: "Check the agenda",
+    body: "Review agenda",
+    status: "open",
+  });
+  ops.save(randomUUID(), 0, { kind: "skill", name: "Review", skill: "review" });
+  ws.close();
+  const calls = [],
+    turns = [];
+  globalThis.fetch = async (url, init) => {
+    url = String(url);
+    calls.push(new URL(url).pathname);
+    if (url === "https://api.openai.com/v1/models")
+      return Response.json({ data: [] });
+    if (url === "https://api.elevenlabs.io/v1/voices")
+      return Response.json({ voices: [] });
+    if (url === "https://api.openai.com/v1/live/sessions")
+      return Response.json({ transport: { sdp: "v=0 answer" } });
+    if (url === "https://api.elevenlabs.io/v1/speech-to-text")
+      return Response.json({ text: "Voice note" });
+    if (url.startsWith("https://api.elevenlabs.io/v1/text-to-speech/"))
+      return new Response("audio", {
+        headers: { "content-type": "audio/mpeg" },
+      });
+    assert.equal(new URL(url).hostname, "api.anthropic.com");
+    turns.push(JSON.stringify(JSON.parse(init.body).messages));
+    return Response.json({
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "Saved reply " + turns.length }],
+    });
+  };
+  server = startWorkspace({
+    PORT: "0",
+    SAT_OWNER_TOKEN: password,
+    SAT_DATA_DIR: dir,
+    SAT_AGENT_WORKSPACE: dir,
+    ANTHROPIC_API_KEY: "fixture",
+  });
+  await once(server, "listening");
+  const origin = "http://127.0.0.1:" + server.address().port;
+  assert.equal((await original(origin + "/api/chat/voice")).status, 401);
+  browser = await chromium.launch({
+    executablePath: process.env.SAT_CHROME_PATH || undefined,
+    headless: true,
+  });
+  const page = await browser.newPage({
+    httpCredentials: { origin, username: "owner", password },
+    colorScheme: "dark",
+  });
+  await page.route("**/*", (r) =>
+    new URL(r.request().url()).origin === origin ? r.continue() : r.abort(),
+  );
+  page.setDefaultTimeout(6500);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.mics = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      window.mics++;
+      return {
+        getTracks: () => [
+          {
+            stop: () => {
+              window.mics--;
+            },
+          },
+        ],
+        getAudioTracks: () => [{}],
+      };
+    };
+    window.RTCPeerConnection = class {
+      createDataChannel() {
+        return { readyState: "open", send() {} };
+      }
+      addTrack() {}
+      async createOffer() {
+        return { sdp: "v=0 offer" };
+      }
+      async setLocalDescription(d) {
+        this.localDescription = d;
+      }
+      async setRemoteDescription() {
+        this.connectionState = "connected";
+        this.onconnectionstatechange();
+      }
+      close() {}
+    };
+    window.MediaRecorder = class {
+      static isTypeSupported() {
+        return true;
+      }
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable({ data: new Blob(["Recording fixture"]) });
+        this.onstop();
+      }
+    };
+    HTMLMediaElement.prototype.play = async function () {
+      setTimeout(() => this.onended?.(), 100);
+    };
+  });
+  await page.goto(origin + "/chat");
+  const phone = page.getByRole("button", { name: "Voice chat", exact: true });
+  const menu = page.getByTestId("chat-composer-plus-menu");
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const snap = async (name) => {
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    if (process.env.SAT_SCREENSHOTS)
+      await page.screenshot({
+        path: join(process.env.SAT_SCREENSHOTS, name + ".png"),
+      });
+  };
+  await phone.waitFor();
+  for (const selector of [
+    "#project-browser",
+    "#memory-panel",
+    "#project-permission",
+    "#action-permission",
+    "#plan-badge",
+    "#active",
+  ])
+    assert.equal(await page.isVisible(selector), false);
+  await menu.click();
+  const root = page.getByRole("menu", { name: "Add to chat" });
+  for (const name of [
+    "Add files",
+    "Skills",
+    "Projects",
+    "Tasks",
+    "Agents",
+    "Connectors",
+    "Model",
+  ])
+    await root.getByText(name, { exact: true }).waitFor();
+  await root.getByText("Tasks").click();
+  await page.getByText("Check the agenda").waitFor();
+  await snap("chat-plus");
+  await page.getByText("Check the agenda").click();
+  assert.match(await page.inputValue("#prompt"), /Review agenda/);
+  await menu.click();
+  const picker = page.waitForEvent("filechooser");
+  await root.getByText("Add files").click();
+  await (
+    await picker
+  ).setFiles({
+    name: "agenda.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Launch notes"),
+  });
+  await page.waitForFunction(() =>
+    document.querySelector("#prompt").value.includes("Launch notes"),
+  );
+  await page.click("#submit");
+  await page.getByText("Saved reply 1", { exact: true }).waitFor();
+  await page.fill("#prompt", "Follow up");
+  await page.press("#prompt", "Enter");
+  await page.getByText("Saved reply 2", { exact: true }).waitFor();
+  assert.match(turns[1], /Launch notes/);
+  await page.reload();
+  await page.getByText("Saved reply 2", { exact: true }).waitFor();
+  assert.equal(await page.locator("#detail pre").count(), 2);
+  assert.equal(
+    await page.locator("#session-panel [data-session-menu]").count(),
+    1,
+  );
+  await snap("chat-connected");
+  await page.getByText("＋ New chat", { exact: true }).click();
+  await page.fill("#prompt", "Separate request");
+  await page.click("#submit");
+  await page.getByText("Saved reply 3", { exact: true }).waitFor();
+  assert.doesNotMatch(turns[2], /Launch notes|Follow up/);
+  await phone.click();
+  await page.getByText("Connect voice", { exact: true }).waitFor();
+  await snap("chat-voice");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => window.mics), 0);
+  assert.equal(calls.length, 3);
+  await phone.click();
+  await page.locator(".voice-modal input").fill("test-fixture-openai");
+  await click("Connect OpenAI (GPT)");
+  await click("Start voice chat");
+  await page.getByText("Live", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.mics), 1);
+  await click("Mute");
+  await click("Unmute");
+  await click("End voice chat");
+  assert.equal(await page.evaluate(() => window.mics), 0);
+  await phone.click();
+  await click("Disconnect");
+  await click("ElevenLabs");
+  await page.locator(".voice-modal input").fill("test-fixture-eleven");
+  await click("Connect ElevenLabs");
+  await click("Record message");
+  await click("Stop and transcribe");
+  await page.getByLabel("Transcript").waitFor();
+  assert.equal(turns.length, 3);
+  await click("Send to Main agent and read aloud");
+  await page.getByText("Saved reply 4", { exact: true }).waitFor();
+  await click("Disconnect");
+  await click("Close voice chat");
+  assert.equal(await page.evaluate(() => window.mics), 0);
+  assert.equal(calls.filter((x) => x.endsWith("/live/sessions")).length, 1);
+  assert.equal(calls.filter((x) => x.includes("/text-to-speech/")).length, 1);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await menu.click();
+  await root.getByText("Agents").click();
+  await page.getByRole("menuitem", { name: /Editor/ }).click();
+  await page.locator("#workspace-title").getByText("Editor").waitFor();
+  await snap("chat-mobile-controls");
+  await phone.click();
+  await page.getByText("Connect voice", { exact: true }).waitFor();
+  await snap("chat-mobile-voice");
+  assert.deepEqual(errors, []);
+  console.log(
+    "Connected composer, files, context, session isolation, both voice paths and microphone teardown passed with simulated providers",
+  );
+} finally {
+  globalThis.fetch = original;
+  await browser?.close();
+  server?.close();
+  await rm(dir, { recursive: true, force: true });
+}

@@ -36,7 +36,7 @@ In Chat enable **Allow code and project files** for one message. For example, tr
 
 ### Edit a project and preview it in Build
 
-Enable **Allow code and project files** for a single Chat message or new Build. This allows the model to inspect and change saved project files. Changes persist even if a later step fails. Keep sensitive material out of the project. Child runs and AI revisions of a saved preview do not inherit access.
+Main chat can read relevant project files by default. Use **Settings → Advanced → Chat settings** to change read access for this browser. Enable **Allow code and project files** for a single Chat message or new Build. This allows the model to inspect and change saved project files. Changes persist even if a later step fails. Keep sensitive material out of the project. Child runs and AI revisions of a saved preview do not inherit access.
 
 Try “Update the heading in index.html and its style in site.css, verify both files and preview the result.” Build combines one HTML file with up to eight ordered stylesheets and saves a static snapshot. Include a closing head tag for stylesheet insertion. The existing preview sandbox strips scripts and navigation. Editing that snapshot creates a new page version, leaving the project files unchanged.
 
@@ -102,3 +102,14 @@ The 131-entry directory is for discovery. Other entries require an operator-conf
 ## Verification
 
 Run `npm ci --ignore-scripts`, `npm run build`, then `npm test`. With Playwright and Chromium installed run `node qualification/browser-direct.mjs`. The test simulates Claude, runs real Python locally, verifies permission reset and reloads a saved note. Provider and OAuth fixture tests are separate from live account verification.
+
+## Chat and voice
+
+Choose **+** to add a text file, reference work, choose an agent or change the workspace model. File contents become part of the message and are saved with the chat. The combined limit is 6,000 characters. Check the selected agent before sending. Use **New chat** to start a separate thread. The history panel shows the latest message in each thread under its first title. The view includes up to 40 preceding exchanges and chat context includes up to 12 completed exchanges for the same runtime and model. Automatic preferences can be shared between threads for the same main-agent model.
+
+The microphone button uses browser dictation where available. The phone button opens voice chat. Use localhost or HTTPS, allow microphone access and select a provider. Voice calls incur separate provider charges. A ChatGPT plan alone does not configure API voice.
+
+- **OpenAI (GPT)** opens a separate GPT Live audio call with no workspace tools or history. Use an OpenAI API key with model listing and Live permissions.
+- **ElevenLabs** records up to one minute, transcribes it and lets you review the text. Sending uses the selected agent and shares up to 2,000 characters of its reply with ElevenLabs for speech. The key needs voice listing, transcription and speech permissions. Playback uses a fixed voice. Closing the dialog stops playback and recording. An already submitted request can finish and incur charges.
+
+Browser-entered keys stay in the owner server's memory until disconnected or restarted. For persistent setup configure OPENAI_API_KEY or ELEVENLABS_API_KEY on the workspace server. OPENAI_API_KEY also enables other OpenAI API features. The connection check only verifies catalog access. Voice availability depends on provider permissions and credits.

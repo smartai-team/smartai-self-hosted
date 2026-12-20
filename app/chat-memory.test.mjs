@@ -33,8 +33,10 @@ function fixture(t) {
   const learn = (prompt) => mem.prepare(chat(prompt), read()).learn();
   return { chat, mem, read, change, auto, learn };
 }
-test("memory requires owner opt-in and a current model-specific grant", (t) => {
-  const { chat, mem, read, auto, learn } = fixture(t);
+test("memory defaults to automatic, respects opt-out and requires a current model-specific grant", (t) => {
+  const { chat, mem, read, auto, learn, change } = fixture(t);
+  assert.equal(read().mode,"auto");
+  change({action:"mode",mode:"off"});
   learn("I prefer text");
   assert.equal(read().entries.length, 0);
   const state = auto();

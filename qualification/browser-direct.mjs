@@ -103,20 +103,25 @@ try {
   await page.check('input[value="lightweight"]');
   await page.selectOption("#direct-model", "anthropic/claude-sonnet-5-5");
   await page.click("#save");
+  await page.click("[aria-label=\"Chat settings\"]");
   await page.check("#allow-project");
+  await page.click("#close-preferences");
   await page.fill("#prompt", "Run a calculation");
   await page.click("#submit");
+  await page.getByRole("button",{name:"Confirm",exact:true}).click();
   await page.getByText("Calculated 28", { exact: true }).waitFor();
   assert.equal(await page.isChecked("#allow-project"), false);
   await page.fill("#prompt", "Can you run code?");
   await page.click("#submit");
   await page.getByText("Permission cleared", { exact: true }).waitFor();
+  await page.click("[aria-label=\"Chat settings\"]");
   await page.click("#project-browser summary");
   await page.fill("#file-path", "memory/check.md");
   await page.fill("#file-content", "Persistent QA note");
   await page.click("#file-save");
   await page.locator("#file-status").getByText("Saved").waitFor();
   await page.reload();
+  await page.click("[aria-label=\"Chat settings\"]");
   await page.click("#project-browser summary");
   await page.selectOption("#file-select", "memory/check.md");
   await page.waitForFunction(

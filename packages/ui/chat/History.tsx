@@ -72,6 +72,7 @@ function History({api,open,version,readOnly,active}:Props){
       {visible?"Close":"Conversations"}
     </button>
     <div id="session-panel" aria-label="Conversations" role="region" ref={ref} data-open={visible}>
+      <a className="new-session" href="/chat">＋ New chat</a>
       {error&&<div role="alert">{error} <button type="button" onClick={()=>void refresh()}>Reload</button></div>}
       {[true,false].map(pinned=>{
         const matches=rows.filter(r=>r.pinned===pinned);

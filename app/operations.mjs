@@ -312,6 +312,11 @@ export async function runOperation(workspace, run, turn, root, env, signal) {
         agent: "main",
         // This is a SAT-managed child, with its own durable run. OpenClaw reserves
         // subagent: session keys for children created by its native spawn tool.
+        ...(run.threadId ? {history:workspace.db.prepare(`
+          SELECT prompt,result FROM runs WHERE (threadId=? OR id=?) AND feature='delegation'
+          AND runtime=? AND modelId IS ? AND status='complete' AND rowid<(SELECT rowid FROM runs WHERE id=?)
+          ORDER BY rowid DESC LIMIT 12`).all(run.threadId,run.threadId,run.runtime,run.modelId,run.id)
+          .reverse().flatMap(t=>[{role:"user",content:t.prompt},{role:"assistant",content:t.result}])} : {}),
         assignedModel: def.agentModel,
         session: "sat-worker:" + child.id,
         prompt: child.prompt,

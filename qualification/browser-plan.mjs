@@ -105,7 +105,7 @@ try{
   await page.locator("#save").click();
   await page.locator("#prompt").fill("Say saved");
   await page.locator("#submit").click();
-  await page.locator("#status").getByText("Complete",{exact:true}).waitFor();
+  await page.locator("#detail pre:not(:empty)").waitFor();
   await page.reload();
   const data=await page.evaluate(async()=> (await fetch("/api/workspace")).json());
   assert.equal(data.runs[0].status,"complete");

@@ -363,11 +363,12 @@ function showRuns() {
     window.satImages({runs:state.runs,history:showHistory,select:openSavedRun,suggest:reviewImagePrompt});
     return;
   }
+  window.satChat?.sync();
   showHistoryPanel();
   $("runs").replaceChildren();
 
   for (const run of state.runs) {
-    if(route==="chat"&&window.satHistory&&["chat","delegation"].includes(run.feature))continue;
+    if(route==="chat"&&window.satHistory)continue;
     if (["build","imagine","factory"].includes(route) && route === $("feature").value && run.feature !== route) continue;
     const button = document.createElement("button");
     const summary = document.createElement("strong");
@@ -431,12 +432,21 @@ function showAction(box, run, action) {
     box.append(button);
   }
 }
+let displayed;
+function chatParent(){
+  if(!displayed||displayed.id!==new URLSearchParams(location.search).get("run"))return null;
+  const agent=$("agent-picker").selectedOptions[0];
+  if(!agent?.value)return displayed.feature==="chat"?displayed.id:null;
+  return displayed.feature==="delegation"&&displayed.operation?.id===agent.value&&
+    displayed.operation?.revision===Number(agent.dataset.revision)?displayed.id:null;
+}
 async function show(id) {
   const version = ++displayRequest;
   showHistoryPanel();
   clearTimeout(monitoring);
-  const run = await api("/api/runs/" + id);
+  const run = await api("/api/runs/" + id+(route==="chat"?"?thread=1":""));
   if (version !== displayRequest) return;
+  displayed=run;
   const box = $("detail");
   box.replaceChildren();
   const conversation = ["chat","delegation"].includes(run.feature);
@@ -472,7 +482,15 @@ async function show(id) {
         from.append(" ",reply);
       }else from.append(" · This agent is unavailable.");
     }
-    box.append(from);
+    if(from.childElementCount || !choice) box.append(from);
+  }
+  for(const past of run.earlier||[]){
+    const question=document.createElement("h2"),answer=document.createElement("pre");
+    question.className=window.satMessageClass(true);
+    answer.className=window.satMessageClass(false);
+    question.textContent=past.prompt;
+    answer.textContent=past.result||past.status;
+    box.append(question,answer);
   }
   const title = document.createElement("h2");
   title.textContent = run.prompt;
@@ -483,7 +501,8 @@ async function show(id) {
     model.textContent=run.operation.name+" · "+billingLabel(run.operation.agentModel)+" · Lightweight";
     box.append(model);
   }
-  box.scrollIntoView({block:"nearest"});
+  if(route==="chat")title.scrollIntoView({block:"nearest"});
+  else box.scrollIntoView({block:"nearest"});
   if (run.feature === "build") {
     showBuild(box, run, state, api, (next) => {
       history.pushState(null, "", location.pathname + "?run=" + next);
@@ -491,7 +510,7 @@ async function show(id) {
     }, report);
   }
   if (run.status === "running") {
-    $("status").textContent = "Running " + names[run.feature] + "…";
+    $("status").textContent = conversation?"Thinking…":"Running " + names[run.feature] + "…";
     monitoring = setTimeout(() => show(id).catch(report), 1000);
     return;
   }
@@ -555,10 +574,14 @@ async function show(id) {
   }
   for (const action of run.actions || []) showAction(box, run, action);
   await load();
-  if(run.feature==="chat" && state.runtime==="lightweight" && (memory.learned(run.id) || memory.proposed(run.id)) && displayRequest===version){
+  if(conversation && run.status==="complete" && displayRequest===version){
+    $("status").textContent="";
+    if(run.earlier?.length) title.scrollIntoView({block:"start"});
+  }
+  if(run.feature==="chat" && state.runtime==="lightweight" && memory.proposed(run.id) && displayRequest===version){
     const link=document.createElement("button");
     link.textContent=memory.proposed(run.id)?"Review suggested MEMORY.md edit":"Saved to memory · Review";
-    link.onclick=()=>{$("memory-panel").open=true;$("memory-panel").scrollIntoView({block:"center"})};
+    link.onclick=()=>{$("chat-preferences").showModal();$("memory-panel").open=true;$("memory-panel").scrollIntoView({block:"center"})};
     box.append(link);
   }
 }
@@ -590,7 +613,35 @@ $("runtime-form").onsubmit = async (event) => {
     $("save").disabled = false;
   }
 };
-const route = location.pathname.slice(1);
+const route = location.pathname.slice(1) || "chat";
+if (route==="chat") {
+  const preferences=$("chat-preferences");
+  preferences.append($("action-permission"),$("project-permission"),$("memory-panel"),$("project-browser"));
+  $("close-preferences").onclick=()=>preferences.close();
+  preferences.addEventListener("close",()=>window.satChat?.sync());
+  $("read-project").checked=localStorage.getItem("sat.readProject")!=="off";
+  $("read-project").onchange=()=>localStorage.setItem("sat.readProject",$("read-project").checked?"on":"off");
+  $("workspace").insertBefore($("status"),$("run-form"));
+  $("workspace").append($("workspace").querySelector(":scope > small"));
+  window.satChat?.bind({
+    api, settings:()=>state,
+    sendVoice:async (id,text,target,revision)=>{
+      const agent=$("agent-picker").selectedOptions[0];
+      if(!providerReady||targetPending||target!==agent?.value||revision!==state.revision||
+        $("prompt").value.trim()||$("submit").disabled)throw Error("VOICE_TARGET_CHANGED");
+      const run=target?await api("/api/operations/run",{id,chatParent:chatParent(),operation:target,revision:Number(agent.dataset.revision),brief:text}):
+        await api("/api/runs",{id,chatParent:chatParent(),feature:"chat",prompt:text,settingsRevision:revision,
+          projectContext:$("read-project").checked,memory:state.runtime==="lightweight"?memory.consent():undefined});
+      openSavedRun(run.id);
+      return run.id;
+    },
+    selectModel:async modelId=>{
+      await api("/api/runtime",{runtime:state.runtime,revision:state.revision,modelId});
+      await load();
+    },
+    ready:()=>providerReady&&!targetPending,
+  });
+}
 let agentRequest;
 let targetPending=route==="chat"&&new URLSearchParams(location.search).has("agent");
 function targetNotice(message){
@@ -616,6 +667,8 @@ async function loadAgents(){
     const model=data.agentModels.find(m=>m.id===row.agentModel);
     const option=new Option(row.name+" · "+(row.agentModel?model?.label||"Model unavailable":"Workspace default"),row.id);
     option.disabled=Boolean(row.agentModel&&!model);
+    option.dataset.agent=row.agent;
+    option.dataset.name=row.name;
     option.dataset.revision=String(row.revision);
     option.dataset.model=row.agentModel||"";
     picker.add(option);
@@ -632,7 +685,17 @@ async function loadAgents(){
     $("run-form").inert=false;
     history.replaceState(null,"","/chat");
   }
-  picker.onchange=updateActionControl;
+  picker.onchange=()=>{
+    $("allow-project").checked=$("allow-actions").checked=false;
+    if(displayed && !chatParent()){
+      ++displayRequest;clearTimeout(monitoring);
+      displayed=null;
+      $("detail").replaceChildren();$("status").textContent="";
+      history.pushState(null,"","/chat");
+      showHistoryPanel();
+    }
+    updateActionControl();
+  };
   updateActionControl();
 }
 function updateActionControl() {
@@ -640,9 +703,10 @@ function updateActionControl() {
   const picker=$("agent-picker");
   if(picker.value||!chat)$("chat-intro").hidden=true;
   $("agent-target").hidden=!chat||picker.options.length===1;
+  window.satChat?.sync();
   const custom=chat&&picker.value;
   const chosen=picker.selectedOptions[0]?.dataset.model;
-  $("agent-hint").textContent=!custom?"":chosen?"This agent replies directly using Lightweight. Each message starts a new brief.":"The delegate and main agent both use your workspace selection.";
+  $("agent-hint").textContent=!custom?"":chosen?"This agent replies directly using Lightweight.":"The delegate and main agent both use your workspace selection.";
   $("plan-badge").hidden=$("feature").value==="imagine"||!state?.plan?.connected||Boolean(custom&&chosen&&!chosen.startsWith("chatgpt/"));
   $("active").hidden=Boolean(custom)||$("feature").value==="imagine";
   const eligible = chat&&!custom;
@@ -686,6 +750,7 @@ $("run-form").onsubmit = async (event) => {
   event.preventDefault();
   if(!providerReady || targetPending || $("submit").disabled || $("run-button").disabled)return;
   $("submit").disabled = true;
+  const parent=chatParent();
   const feature = $("feature").value,
     prompt = $("prompt").value.trim();
   const pick=feature==="imagine"&&route==="imagine"?selectedReference:undefined;
@@ -700,6 +765,7 @@ $("run-form").onsubmit = async (event) => {
     !$("action-permission").hidden && $("allow-actions").checked;
   const agent=$("agent-picker").selectedOptions[0];
   if(feature==="chat"&&!agent?.value&&/^\/(artifact|run)\s/.test(prompt)&&!allowActions){
+    if(route==="chat") $("chat-preferences").showModal();
     $("allow-actions").focus();
     $("status").textContent="Check Allow edits to run this command, or change the message to a regular chat.";
     $("submit").disabled=false;
@@ -707,13 +773,13 @@ $("run-form").onsubmit = async (event) => {
   }
   if(feature==="chat"&&agent?.value){
     const revision=Number(agent.dataset.revision);
-    if(!agentRequest||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
-      agentRequest={id:crypto.randomUUID(),operation:agent.value,revision,brief:prompt};
+    if(!agentRequest||agentRequest.chatParent!==parent||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
+      agentRequest={id:crypto.randomUUID(),chatParent:parent,operation:agent.value,revision,brief:prompt};
     $("agent-picker").disabled=true;
     try{
       const run=await api("/api/operations/run",agentRequest);
       agentRequest=null;
-      if($("prompt").value.trim()===prompt)$("prompt").value="";
+      if($("prompt").value.trim()===prompt){$("prompt").value="";window.satChat?.sync()}
       await load();
       history.pushState(null,"","/chat?run="+run.id);
       await show(run.id);
@@ -722,14 +788,21 @@ $("run-form").onsubmit = async (event) => {
     return;
   }
   const allowProject=["chat","build"].includes(feature)&&$("allow-project").checked;
+  if(feature==="chat" && (allowActions||allowProject)){
+    const ok=await window.satConfirm("Allow "+[allowActions?"edits, computer requests and paid runs":"",allowProject?"project changes and code execution":""].filter(Boolean).join(" and ")+" for this message?");
+    if(!ok||agent!==$("agent-picker").selectedOptions[0]||prompt!==$("prompt").value.trim()||parent!==chatParent()){
+      $("submit").disabled=false;return;
+    }
+  }
+  const projectContext=feature==="chat" && route==="chat" && $("read-project").checked;
   if (
-    !draftRequest || allowProject!==draftRequest.allowProject ||
+    !draftRequest || draftRequest.chatParent!==parent || projectContext!==draftRequest.projectContext || allowProject!==draftRequest.allowProject ||
     allowActions !== draftRequest.allowActions ||
     feature !== draftRequest.feature ||
     JSON.stringify(pick?.reference)!==JSON.stringify(draftRequest.reference) ||
     prompt !== draftRequest.prompt
   )
-    draftRequest = { id: crypto.randomUUID(), feature, prompt, allowActions, allowProject,
+    draftRequest = { id: crypto.randomUUID(), chatParent:parent,feature, prompt, allowActions, allowProject, projectContext,
       ...(pick?{reference:pick.reference,sendImageToOpenAI:true}:{}), memory:feature==="chat"&&state.runtime==="lightweight"?memory.consent():undefined };
   try {
     const run = await api("/api/runs", draftRequest);
@@ -737,8 +810,9 @@ $("run-form").onsubmit = async (event) => {
     $("allow-project").checked=false;
     $("allow-actions").checked = false;
     $("demo-guidance").hidden=true;
-    if(feature!=="imagine" || (pick===selectedReference && prompt===$("prompt").value.trim())){
+    if((feature!=="imagine" || pick===selectedReference) && prompt===$("prompt").value.trim()){
       $("prompt").value = "";
+      window.satChat?.sync();
       if(feature==="imagine")offerImageReferences();
     }
     await load();
@@ -753,6 +827,7 @@ $("run-form").onsubmit = async (event) => {
 load()
   .then(loadAgents)
   .then(() => {
+    if(route==="chat" && location.hash==="#preferences" && providerReady) $("chat-preferences").showModal();
     const id = new URLSearchParams(location.search).get("run");
     if (id && /^[a-f0-9-]{36}$/i.test(id) && !["dashboard","settings"].includes(route))
       return show(id);

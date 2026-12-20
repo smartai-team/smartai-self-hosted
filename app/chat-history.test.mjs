@@ -51,3 +51,26 @@ test("older chats remain accessible across the default recent run cap",t=>{
   for(const bad of ["cursor=x","cursor=0:-1","cursor=1:123&cursor=0:33","cursor=1:9999999999999999"])
     assert.equal(history.page(new URLSearchParams(bad))[0],400);
 });
+test("a continued session keeps its original title and pin, and isolates agent revisions", t=>{
+ const dir=mkdtempSync(join(tmpdir(),"sat-continued-"));
+ const ws=openWorkspace(dir,"local"),history=chatHistory(ws.db);
+ t.after(()=>{ws.close();rmSync(dir,{force:true,recursive:true})});
+ const first=randomUUID(),next=randomUUID();
+ ws.admit(first,"chat","First",null,history.thread(first,null));
+ history.pin({id:first,pinned:true,revision:0});
+ const run=ws.admit(next,"chat","Second",null,history.thread(next,first)).run;
+ assert.equal(history.earlier(run)[0].prompt,"First");
+ const list=history.page(new URLSearchParams())[1].items;
+ assert.equal(list.length,1);
+ assert.equal(list[0].pinned,true);
+ assert.equal(list[0].title,"First");
+ assert.equal(list[0].id,next);
+ assert.equal(history.pin({id:next,pinned:false,revision:1})[0],200);
+ const agent={id:randomUUID(),kind:"delegation",revision:1};
+ assert.equal(history.thread(randomUUID(),first,agent),false);
+ const child=randomUUID();
+ ws.admit(child,"delegation","Editor",agent,child);
+ assert.equal(history.thread(randomUUID(),child),false);
+ assert.equal(history.thread(randomUUID(),child,{...agent,revision:2}),false);
+ assert.equal(history.thread(randomUUID(),child,agent),child);
+});
