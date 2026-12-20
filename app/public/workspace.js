@@ -193,6 +193,7 @@ async function load() {
   const missingImageKey=route==="imagine"&&!state.imageProviderReady;
   $("run-button").disabled=!providerReady||missingImageKey;
   $("image-setup").hidden=!missingImageKey;
+  $("image-cost").hidden=route!=="imagine"||missingImageKey;
   $("prompt").readOnly=previewOnly;
   $("detail").inert=previewOnly && route!=="imagine";
   $("setup").hidden = !setup || route==="dashboard";
