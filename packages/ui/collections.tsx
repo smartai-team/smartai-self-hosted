@@ -19,6 +19,7 @@ export type RecordItem = {
   status?: string;
   completedAt?: string;
   assignee?: string | null;
+  color?: string;
   projectId?: string | null;
   factoryId?: string | null;
   factoryIds?: string[];

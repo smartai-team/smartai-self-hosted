@@ -111,6 +111,14 @@ header += """export function AutomationHeader({ tab, onCreate }: { tab: Automati
 """ + between(page, "  const tabClass =", '      {tab === "pulses" ?')
 header = replace(header, '    <main className="space-y-4">', '')
 header = replace(header, 'onClick={() => setOpenCreateSignal((v) => v + 1)}', 'onClick={onCreate}')
+for name in ['automationRunHistory','automationTableSort']:
+    emit(name+'.ts',source('lib/'+name+'.ts'))
+history=source('components/AutomationRunHistory.tsx')
+history=history.replace('from "./ui"', 'from "../components/ui"')
+history=history.replace('import { TableRowSnakeRing } from "./PingSnakeRing";', '').replace('{run.outcome === "running" ? <TableRowSnakeRing /> : null}', '')
+emit('RunHistoryPanel.tsx',history)
+controls=source('components/AutomationRowControls.tsx')
+emit('AutomationRowControls.tsx',controls[controls.index("export function AutomationSortHeader"):])
 emit("AutomationHeader.tsx", header + "  );\n}\n")
 if len(styles) != 2:
     raise SystemExit("Review changed automation card styles")

@@ -366,7 +366,7 @@ project_ui += """export function ProjectCard({ p, assigned, edit, add, remove, b
   p: RecordItem; assigned: RecordItem[]; edit: () => void; add: () => void;
   remove: () => void; busy: boolean;
 }) {
-  const color = DEFAULT_PROJECT_COLOR;
+  const color = p.color || DEFAULT_PROJECT_COLOR;
   const prompt = p.body?.trim();
   const done = assigned.filter((row) => row.status === "done").length;
   const isHighlighted = false;
@@ -398,6 +398,7 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
   const dialog = useRef<HTMLDialogElement>(null);
   const [newName, setNewName] = useState(item.name);
   const [newPrompt, setNewPrompt] = useState(item.body ?? "");
+  const [newColor, setNewColor] = useState(item.color || DEFAULT_PROJECT_COLOR);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -405,7 +406,7 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
   }, []);
   async function saveProject() {
     if (busy || !newName.trim()) return;
-    if (await save({ ...item, name: newName.trim(), body: newPrompt })) onClose();
+    if (await save({ ...item, name: newName.trim(), color: newColor, body: newPrompt })) onClose();
   }
   return (
     <dialog className="sat-dialog !w-[calc(100%-2rem)] !max-w-3xl !bg-transparent !p-0 !rounded-none backdrop:backdrop-blur-[2px]"
@@ -424,9 +425,8 @@ edit_source = projects[projects.index('      {editingProject && editingDraft ? (
 edit_ui = project_shell(edit_source)
 edit_ui += fragment(edit_source, '            <div className="relative border-b', '              {teams.length > 0 ?')
 edit_ui += fragment(edit_source, '              <div className="flex items-center justify-end gap-2 pt-1">', '\n        </div>\n      ) : null}')
-color_start = edit_ui.index('                <label className="block">', edit_ui.index('ref={editNameInputRef}'))
-edit_ui = edit_ui[:color_start] + edit_ui[edit_ui.index('              </div>', color_start):]
-edit_ui = patch(edit_ui, 'normalizeColor(editingDraft.color)', 'DEFAULT_PROJECT_COLOR', 2)
+edit_ui = patch(edit_ui, 'normalizeColor(editingDraft.color)', 'newColor', 3)
+edit_ui = patch(edit_ui, 'updateProjectDraft(editingProject.id, { color: event.target.value })','setNewColor(event.target.value)')
 edit_ui = patch(edit_ui, 'Keep the card clean while managing the full prompt context and team ownership here.', 'Update the project name and description.')
 edit_ui = patch(edit_ui, 'ref={editNameInputRef}', 'autoFocus id="name" required maxLength={64}')
 edit_ui = patch(edit_ui, 'updateProjectDraft(editingProject.id, { name: event.target.value })', 'setNewName(event.target.value)')
@@ -441,7 +441,6 @@ create_source = projects[projects.index('      {createOpen ? ('):]
 create_ui = project_shell(create_source)
 create_ui += fragment(create_source, '            <div className="create-project-modal-enter-1', '                {teams.length > 0 ?')
 create_ui += fragment(create_source, '                <div className="create-project-modal-enter-4', '\n        </div>\n      ) : null}')
-create_ui = patch(create_ui, fragment(create_ui, '                  <input\n                    type="color"', '                </div>'), '')
 create_ui = patch(create_ui, 'ref={createNameInputRef}', 'autoFocus id="name" aria-label="Project name" required maxLength={64}')
 create_ui = patch(create_ui, 'Add a project name, color, and prompt context your team can reuse.', 'Add a project name and a description.')
 create_ui = patch(create_ui, 'setCreateOpen(false)', 'onClose()', 2)
@@ -458,7 +457,7 @@ project_ui += edit_ui + '\n      ) : (\n' + create_ui + """
   );
 }
 """
-project_ui = project_ui.replace(' lg:grid-cols-[1fr_auto]', '').replace('maxLength={500}', 'maxLength={6000}').replace('}/500', '}/6000')
+project_ui = project_ui.replace('maxLength={500}', 'maxLength={6000}').replace('}/500', '}/6000')
 project_ui = project_ui.replace('Project prompt / shared context', 'Project description')
 project_ui = patch(project_ui, '<form\n', '<form id="editor"\n', 2)
 project_ui = patch(project_ui, '<textarea\n', '<textarea id="body" aria-label="Description"\n', 2)

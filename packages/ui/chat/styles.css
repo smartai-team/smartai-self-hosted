@@ -87,6 +87,8 @@
 #workspace #agent-picker {width:auto;max-width:100%;border-radius:999px;padding:.5rem .875rem;flex:0 1 auto}
 #workspace #agent-hint:not(:empty) {width:100%}
 #workspace #agent-hint:empty {display:none}
+/* Local message bubbles size to the text rather than a Cloud thread column. */
+#workspace #detail.sat-conversation .chat-message-bubble {contain:none}
 #workspace #detail.sat-conversation:not(:empty) {background:transparent;max-width:48rem;padding:0;margin-inline:auto}
 #workspace #detail.sat-conversation h2.sat-user-chat-bubble {
   color:#f8fafc;background:var(--atelier-primary);margin:0 0 1.25rem auto;
@@ -132,3 +134,25 @@ dialog.sat-build-picker {
 }
 dialog.sat-build-picker::backdrop { background: rgb(0 0 0 / .5); backdrop-filter: blur(1px); }
 dialog.sat-build-picker .grid.overflow-y-auto { grid-auto-rows: max-content; align-content: start; }
+
+/* The secondary conversation panel follows the Cloud row and menu classes. */
+#chat-frame {display:contents}
+#chat-frame:has(#chat-history:not([hidden])) {
+ display:grid;grid-template-columns:minmax(14rem,18rem) minmax(0,1fr);
+ gap:1rem;align-items:start;max-width:84rem;
+}
+#chat-history{min-width:0;position:sticky;top:1.5rem}
+#chat-history .history-mobile {display:none}
+#session-panel{padding:1rem 1rem 3.25rem;background:var(--atelier-surface);border-radius:.75rem;
+ max-height:calc(100dvh - 5rem);overflow:auto;box-shadow:0 1px 2px var(--atelier-shadow-soft)}
+#session-panel section+section {margin-top:1.5rem}
+#session-panel section h2 {margin:0 .25rem .5rem;letter-spacing:.2em;font-size:.75rem;font-weight:700}
+#session-panel [data-session-menu] {align-self:center}
+#chat-frame:has(#chat-history:not([hidden])) #workspace{min-width:0}
+@media(max-width:1099px){
+ #chat-frame:has(#chat-history:not([hidden])) {grid-template-columns:minmax(0,1fr)}
+ #chat-history{position:static}
+ #chat-history .history-mobile {display:block;border-radius:2rem;background:var(--atelier-surface);padding:.5rem .875rem;font-size:.875rem}
+ #session-panel {margin-top:.75rem;max-height:45dvh}
+ #session-panel[data-open="false"] {display:none}
+}

@@ -1,3 +1,4 @@
+import { mountHistory } from "./History";
 import { BuildPicker } from "./BuildPicker";
 import { createRoot } from "react-dom/client";
 import { BuildNavIcon, ImagineNavIcon } from "../components/navigation";
@@ -36,6 +37,18 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
     createRoot(document.getElementById("composer-icon")!).render(build ? <BuildNavIcon /> : <ImagineNavIcon />);
   } else {
     const prompt = document.getElementById("prompt") as HTMLTextAreaElement;
+    if(route==="/chat"){
+      const frame=document.createElement("div");
+      frame.id="chat-frame";
+      const history=document.createElement("aside");
+      history.id="chat-history";
+      history.className="atelier-theme";
+      history.hidden=true;
+      const workspace=document.getElementById("workspace")!;
+      workspace.before(frame);
+      frame.append(history,workspace);
+      Object.assign(window,{satHistory:mountHistory()});
+    }
     prompt.rows = 1;
     prompt.className = chatInputClass;
     composer.classList.add("atelier-theme");

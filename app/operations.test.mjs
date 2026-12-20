@@ -343,6 +343,8 @@ test("schedule admission is durable, remembers the selected engine and coalesces
     db.select("hermes", 0);
     const run = ops.tick(db.admit, 7200000);
     assert.equal(run.runtime, "hermes");
+    assert.deepEqual(ops.history(7200000).map(({id,at,status})=>[id,at,status]),[[run.id,7200000,"running"]]);
+    assert.equal(ops.history(7200000+31*86400000).length,0);
     assert.equal(run.operation.id, pulse.id);
     assert.equal(ops.tick(db.admit, 7200000), undefined);
     db.close();

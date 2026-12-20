@@ -273,6 +273,15 @@ async function load() {
   $("active").textContent = state.plan ? runtimeName(state.runtime)+" · "+state.modelId : state.runtime==="lightweight" ? state.modelId||state.direct.initial : runtimeName(state.runtime);
   showRuns();
 }
+function showHistoryPanel(){
+  if(route!=="chat"||!window.satHistory)return;
+  $("chat-history").hidden=$("workspace").hidden;
+  if($("chat-history").hidden)return;
+  window.satHistory({
+    api,open:openSavedRun,active:new URLSearchParams(location.search).get("run"),
+    readOnly:previewOnly, version:JSON.stringify(state.runs.map(r=>[r.id,r.status])),
+  });
+}
 function openSavedRun(id) {
   history.pushState(null, "", location.pathname+"?run="+id);
   show(id).catch(report);
@@ -353,10 +362,11 @@ function showRuns() {
     window.satImages({runs:state.runs,history:showHistory,select:openSavedRun,suggest:reviewImagePrompt});
     return;
   }
+  showHistoryPanel();
   $("runs").replaceChildren();
 
   for (const run of state.runs) {
-
+    if(route==="chat"&&window.satHistory&&["chat","delegation"].includes(run.feature))continue;
     if (["build","imagine","factory"].includes(route) && route === $("feature").value && run.feature !== route) continue;
     const button = document.createElement("button");
     const summary = document.createElement("strong");
@@ -422,6 +432,7 @@ function showAction(box, run, action) {
 }
 async function show(id) {
   const version = ++displayRequest;
+  showHistoryPanel();
   clearTimeout(monitoring);
   const run = await api("/api/runs/" + id);
   if (version !== displayRequest) return;
@@ -429,6 +440,39 @@ async function show(id) {
   box.replaceChildren();
   const conversation = ["chat","delegation"].includes(run.feature);
   box.classList.toggle("sat-conversation",conversation);
+  if(route==="chat"&&conversation){
+    $("chat-intro").hidden=true;
+    const from=document.createElement("small");
+    const handle=run.feature==="chat"?"main":run.operation?.agent||"agent";
+    const id=run.feature==="chat"?"":run.operation?.id;
+    const picker=$("agent-picker");
+    const choice=[...picker.options].find(o=>o.value===id&&!o.disabled);
+    from.textContent="Saved chat with @"+handle;
+    // History never silently transfers an existing draft or its tool grants.
+    if(!previewOnly && !targetPending && id!==picker.value){
+      if(choice){
+        const reply=document.createElement("button");
+        reply.type="button";
+        reply.textContent="Write to @"+handle;
+        reply.onclick=()=>{
+          if(picker.disabled||$("submit").disabled)return;
+          if($("prompt").value.trim()){
+            $("status").textContent="Save or clear your current draft before switching agents.";
+            $("prompt").focus();
+            return;
+          }
+          $("allow-project").checked=$("allow-actions").checked=false;
+          picker.value=choice.value;
+          updateActionControl();
+          $("status").textContent="";
+          $("prompt").focus();
+          reply.remove();
+        };
+        from.append(" ",reply);
+      }else from.append(" · This agent is unavailable.");
+    }
+    box.append(from);
+  }
   const title = document.createElement("h2");
   title.textContent = run.prompt;
   if(conversation && window.satMessageClass) title.className=window.satMessageClass(true);
@@ -718,7 +762,7 @@ window.addEventListener("popstate", () => {
  if(route==="imagine" && state) { surface=readImagineTab(); initialRunId=undefined; showRuns(); }
  const id=new URLSearchParams(location.search).get("run");
  if(id && /^[a-f0-9-]{36}$/i.test(id)) show(id).catch(report);
- else { ++displayRequest; clearTimeout(monitoring); $("detail").replaceChildren(); $("status").textContent=""; }
+ else { ++displayRequest; clearTimeout(monitoring); $("detail").replaceChildren(); $("status").textContent=""; if(route==="chat"&&state)showRuns(); }
 });
 
 let opened=null,editingFile=false,fileEpoch=0;

@@ -9,7 +9,7 @@ export function ProjectCard({ p, assigned, edit, add, remove, busy }: {
   p: RecordItem; assigned: RecordItem[]; edit: () => void; add: () => void;
   remove: () => void; busy: boolean;
 }) {
-  const color = DEFAULT_PROJECT_COLOR;
+  const color = p.color || DEFAULT_PROJECT_COLOR;
   const prompt = p.body?.trim();
   const done = assigned.filter((row) => row.status === "done").length;
   const isHighlighted = false;
@@ -63,6 +63,7 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
   const dialog = useRef<HTMLDialogElement>(null);
   const [newName, setNewName] = useState(item.name);
   const [newPrompt, setNewPrompt] = useState(item.body ?? "");
+  const [newColor, setNewColor] = useState(item.color || DEFAULT_PROJECT_COLOR);
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -70,7 +71,7 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
   }, []);
   async function saveProject() {
     if (busy || !newName.trim()) return;
-    if (await save({ ...item, name: newName.trim(), body: newPrompt })) onClose();
+    if (await save({ ...item, name: newName.trim(), color: newColor, body: newPrompt })) onClose();
   }
   return (
     <dialog className="sat-dialog !w-[calc(100%-2rem)] !max-w-3xl !bg-transparent !p-0 !rounded-none backdrop:backdrop-blur-[2px]"
@@ -84,12 +85,12 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
             <div className="relative border-b border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface-muted)] px-6 pb-5 pt-5">
               <div
                 className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full opacity-25 blur-3xl"
-                style={{ backgroundColor: DEFAULT_PROJECT_COLOR }}
+                style={{ backgroundColor: newColor }}
               />
               <div className="relative flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface)] px-3 py-1 text-xs font-semibold text-[color:var(--atelier-text-muted)]">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: DEFAULT_PROJECT_COLOR }} />
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: newColor }} />
                     <span className="font-mono">//{item.id.slice(0, 8)}</span>
                   </div>
                   <h3 id="edit-project-modal-title" className="truncate text-xl font-semibold text-[color:var(--atelier-text)]">
@@ -117,7 +118,7 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
                 void saveProject();
               }}
             >
-              <div className="grid grid-cols-1 gap-3">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_auto]">
                 <label className="block">
                   <span className="mb-1 block text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--atelier-text-muted)]">Project name</span>
                   <input
@@ -125,6 +126,16 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
                     value={newName}
                     onChange={(event) => setNewName(event.target.value)}
                     className="w-full rounded-xl border border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface)] px-3 py-2 text-sm text-[color:var(--atelier-text)] outline-none transition-colors focus:border-indigo-300/70"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--atelier-text-muted)]">Color</span>
+                  <input
+                    type="color"
+                    value={newColor}
+                    onChange={(event) => setNewColor(event.target.value)}
+                    className="h-10 w-full rounded-xl border border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface)] p-1 lg:w-16"
+                    aria-label="Project color"
                   />
                 </label>
               </div>
@@ -205,13 +216,20 @@ export function ProjectEditor({ item, onClose, save, busy, error }: TaskModalPro
                   void saveProject();
                 }}
               >
-                <div className="grid grid-cols-1 gap-2">
+                <div className="grid grid-cols-1 gap-2 lg:grid-cols-[1fr_auto]">
                   <input
                     autoFocus id="name" aria-label="Project name" required maxLength={64}
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="Project name"
                     className="rounded-xl border border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface)] px-3 py-2 text-sm text-[color:var(--atelier-text)] outline-none transition-colors placeholder:text-[color:var(--atelier-text-muted)] focus:border-indigo-300/70"
+                  />
+                  <input
+                    type="color"
+                    value={newColor}
+                    onChange={(e) => setNewColor(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[color:var(--atelier-border)] bg-[color:var(--atelier-surface)] p-1 lg:w-14"
+                    aria-label="Project color"
                   />
                 </div>
                 <textarea id="body" aria-label="Description"

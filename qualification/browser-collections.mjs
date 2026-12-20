@@ -62,7 +62,13 @@ try {
   await go("/tasks/projects");
   await button("Create your first project").click();
   await page.getByLabel("Project name").fill("Launch");
+  await page.getByLabel("Project color").fill("#229955");
   await button("Create project").click();
+  await button("Edit project Launch").waitFor();
+  await page.reload();
+  await button("Edit project Launch").click();
+  assert.equal(await page.getByLabel("Project color").inputValue(),"#229955");
+  await page.keyboard.press("Escape");
   await button("Add task").click();
   const taskModal = page.locator('[role="dialog"].mc-task-create-modal-overlay');
   const projectField = taskModal.getByRole("button", { name: "Project", exact: true });

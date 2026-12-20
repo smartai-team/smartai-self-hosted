@@ -1,3 +1,4 @@
+import {chatHistory} from "./chat-history.mjs";
 import {workspaceFiles} from "./workspace-files.mjs";
 import {markdown} from "./memory-document.mjs";
 import { buildRecords, buildForm } from "./build-records.mjs";
@@ -74,6 +75,7 @@ export function startWorkspace(env = process.env) {
   const workspace = openWorkspace(env.SAT_DATA_DIR || "./workspace-data", env.SAT_CHATGPT_SECRET ? null : initialModel(env));
   const plan=chatGPT(workspace.db,env.SAT_CHATGPT_SECRET);
   const directModels=()=>plan ? {models:plan.models(),initial:plan.models()[0]?.id} : availableModels(env);
+  const chats=chatHistory(workspace.db);
   const operations = workspaceOperations(workspace.db);
   const claude=desktopClaude(env);
   const agentLibrary=agentFiles(workspace.db);
@@ -273,7 +275,7 @@ export function startWorkspace(env = process.env) {
         const type = {png:"image/png",jpg:"image/jpeg",svg:"image/svg+xml"}[path.split(".").pop()];
         try {
           const data = await readFile(new URL("../dist/web" + path, import.meta.url));
-          res.writeHead(200, {"Content-Type":type, "Cache-Control":"private, max-age=3600"});
+          res.writeHead(200, {"Content-Type":type==="image/png" && data.subarray(0,3).toString("hex")==="ffd8ff"?"image/jpeg":type, "Cache-Control":"private, max-age=3600"});
           return res.end(data);
         } catch (e) {
           if (e.code === "ENOENT") return reply(404,{error:"NOT_FOUND"});
@@ -288,6 +290,7 @@ export function startWorkspace(env = process.env) {
         res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
         return res.end(data);
       }
+      if(req.method==="GET"&&path==="/api/chat/history")return reply(...chats.page(new URL(req.url,"http://localhost").searchParams));
       if(req.method==="GET"&&path==="/api/chat/memory"){
         const {runtime,modelId}=workspace.settings();
         return reply(200,runtime==="lightweight"&&modelId?memory.read(modelId):null);
@@ -327,6 +330,8 @@ export function startWorkspace(env = process.env) {
         let index=0;
         return rows.map(row=>row.kind==="delegation"?agents[index++]:row);
       }
+      if(req.method==="GET"&&path==="/api/operations/history")
+        return reply(200,{runs:operations.history()});
       if (req.method === "GET" && path === "/api/operations")
         return reply(200, {
           ...(new URL(req.url,"http://localhost").searchParams.get("library")==="1" ? {
@@ -453,7 +458,7 @@ export function startWorkspace(env = process.env) {
           "/api/imagine/assets/save","/api/imagine/assets/delete",
           "/api/imagine/graphs/save","/api/imagine/graphs/delete",
           "/api/runtime",
-          "/api/chat/review","/api/chat/memory",
+          "/api/chat/review","/api/chat/memory","/api/chat/pin",
           "/api/sms/inbound",
           "/api/operations/save",
           "/api/operations/delete",
@@ -537,6 +542,7 @@ export function startWorkspace(env = process.env) {
         if (added) launch(run);
         return reply(added ? 202 : 200, { id, status: run.status });
       }
+      if(path==="/api/chat/pin")return reply(...chats.pin(body));
       if(path==="/api/chat/memory"){
         const {runtime,modelId}=workspace.settings();
         if(runtime!=="lightweight"||!modelId)return reply(409,{error:"MODEL_CHANGED"});

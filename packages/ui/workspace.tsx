@@ -265,11 +265,13 @@ if(active==="/chat")mount("chat-intro",<EmptyChat onStart={()=>{
  prompt.scrollIntoView({block:"center"})
 }}/>)
 import { Automations, createDraft } from "./automations"
+import {LocalRunHistory} from "./automations/LocalRunHistory"
 import { AutomationHeader } from "./automations/AutomationHeader"
 if (active === "/automations") {
  const requested = path === "/automations" ? new URLSearchParams(location.search).get("tab") : path.slice(1)
  const tab = requested === "workflows" || requested === "scheduled-jobs" ? requested : "pulses"
  mount("automation-header", <AutomationHeader tab={tab} onCreate={() => createDraft()}/>)
+ mount("recent-automation-runs",<LocalRunHistory tab={tab}/>)
  mount("workflow-intro", <Automations tab={tab}/>)
 }
 import {LocalProviders} from "./context/LocalProviders"
