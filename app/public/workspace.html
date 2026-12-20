@@ -97,6 +97,11 @@
             ><input id="allow-actions" type="checkbox" /> Allow edits, computer requests and paid runs with my key. Publishing and schedules still require review.</label
           >
           <label id="project-permission" hidden><input id="allow-project" type="checkbox"/> Allow code and project files for this message. The model can read and edit saved files and notes. Sandbox results go to your AI provider.</label>
+          <section id="image-references" hidden aria-label="Reference image">
+            <div id="reference-choices"></div>
+            <small id="reference-status" role="status"></small>
+          </section>
+          <small id="image-setup" hidden>Generation requires an OpenAI API key for this workspace. <a href="/settings">View Models</a></small>
           <div id="composer">
             <label for="prompt" id="brief-label">Brief</label>
             <textarea id="prompt" rows="3" maxlength="6000" required></textarea>

@@ -6,7 +6,7 @@ export interface Graph extends RecordInfo {data:unknown}
 export interface Library {assets:Asset[];graphs:Graph[]}
 export interface EditorProps {
   tab:"graph"|"assets";
-  onDraft:(text:string)=>void|Promise<void>;
+  onDraft:(text:string,assets?:Asset[])=>void|Promise<void>;
   initialRunId?:string;
   jobs?:{id:string;prompt:string;status:string}[];
 }

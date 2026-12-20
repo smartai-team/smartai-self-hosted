@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FoundationProvidersSection, type FoundationProviderItem } from "../components/FoundationProvidersSection";
+import { ProviderCheck } from "./ProviderCheck";
 import { Dialog } from "../collections";
 import { UiButton } from "../components/ui";
 
 type ProviderState = {
   subscription: {connected: boolean} | null;
   planModels: string[];
+  claudeDesktop?: boolean;
   models: {id: string; configured: boolean; additional?: boolean}[];
 };
 const providers = [
@@ -31,7 +33,33 @@ function PlanAction() {
   return <div ref={slot} className="sat-provider-control" />;
 }
 
+const cliMessages:Record<string,string>={
+  pending:"Complete sign-in in your browser. Return here when Claude finishes.",
+  checking:"Checking Claude Code on this Mac…",
+  "signed-in":"Signed in to Claude Code on this Mac. Run claude in Terminal to use it.",
+  "signed-out":"Claude Code is signed out on this Mac.",
+  other:"Claude Code uses another authentication method. Subscription sign-in is unconfirmed.",
+  incomplete:"Sign-in did not finish. Check the browser or use the Terminal command below.",
+  busy:"A sign-in or status check is already running. Try checking again in a moment.",
+  unknown:"Couldn’t confirm sign-in. Check Claude Code in Terminal before retrying."
+};
+
 export function LocalProviders() {
+  const [cli,setCli]=useState("");
+  const cliBusy=cli==="pending"||cli==="checking";
+  async function cliAction(action:string){
+    if(cliBusy)return;
+    showGuide("claude");
+    setCli(action==="status"?"checking":"pending");
+    try{
+      const result=await fetch("/api/providers/claude-desktop",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action}),redirect:"error",signal:AbortSignal.timeout(145000),
+      });
+      const {status}=await result.json();
+      setCli((result.ok||result.status===409)&&Object.hasOwn(cliMessages,status)?status:"unknown");
+    }catch{setCli("unknown")}
+  }
   const [state, setState] = useState<ProviderState>();
   const [selected, select] = useState<(typeof providers)[number]>();
   const [guide, showGuide] = useState<"codex"|"claude"|null>(null);
@@ -60,9 +88,14 @@ export function LocalProviders() {
   // Claude API billing and interactive Claude Code subscriptions are separate.
   entries.push({
     id:"claude-code",label:"Claude Code",subtitle:"Claude subscription",
-    localStatus:"External only",byokConnected:false,models:[],error:"",
+    localStatus:state.claudeDesktop?(cli==="signed-in"?"CLI signed in":cliBusy?"Checking…":"On this Mac"):"External only",byokConnected:false,models:[],error:"",
     onConnect:()=>showGuide("claude"),
-    control:<UiButton onClick={()=>showGuide("claude")}>Sign-in instructions</UiButton>,
+    control:state.claudeDesktop?<div className="flex flex-wrap items-center gap-2">
+      <UiButton onClick={()=>void cliAction(cli==="signed-in"?"status":"connect")} disabled={cliBusy}>
+        {cli==="signed-in"?"Check status":"Sign in with Claude Code"}
+      </UiButton>
+      <button type="button" className="text-xs underline" onClick={()=>showGuide("claude")}>Sign-in options</button>
+    </div>:<UiButton onClick={()=>showGuide("claude")}>Sign-in instructions</UiButton>,
   });
   for (const row of providers) {
       const [prefix,id,label] = row;
@@ -84,6 +117,15 @@ export function LocalProviders() {
     <FoundationProvidersSection providers={entries} connectBusy={false}/>
     {guide && <Dialog title={guide==="claude"?"Claude Code":"OpenAI plan (Codex)"} onClose={()=>showGuide(null)}>
       {guide==="claude"?<>
+        {state.claudeDesktop&&<>
+          <p role="status">{cliMessages[cli]??"Sign in using the official Claude Code app on this Mac. Claude handles the browser approval."}</p>
+          <div className="my-3 flex flex-wrap gap-2">
+            <UiButton disabled={cliBusy} onClick={()=>void cliAction("status")}>Check status</UiButton>
+            <UiButton disabled={cliBusy} onClick={()=>void cliAction("subscription")}>Claude subscription</UiButton>
+            <UiButton disabled={cliBusy} onClick={()=>void cliAction("console")}>Anthropic Console</UiButton>
+            <UiButton disabled={cliBusy} onClick={()=>void cliAction("sso")}>SSO</UiButton>
+          </div>
+        </>}
         <p>Claude Code runs separately in Terminal. Sign in directly with the official client using <code>claude auth login</code>, then start it with <code>claude</code>.</p>
         <p>This workspace cannot use your Claude subscription for agent messages or scheduled work. To use Claude in your agents, configure an Anthropic API key. API usage is billed separately.</p>
         <p><a href="https://code.claude.com/docs/en/overview" target="_blank" rel="noreferrer">Official Claude Code setup ↗</a></p>
@@ -94,7 +136,7 @@ export function LocalProviders() {
       <UiButton onClick={()=>showGuide(null)}>Done</UiButton>
     </Dialog>}
     {selected && <Dialog title={selected[2]+" API Key"} onClose={()=>select(undefined)}>
-      {modelRows.some(m=>m.configured||m.additional)&&<p>A key is configured on this server. The provider has not been contacted to verify access.</p>}
+      <ProviderCheck models={modelRows} />
       {(!state.subscription||modelRows.some(m=>m.configured))&&
         <p>Workspace key <code>{selected[3]}</code>. Configure it on the server and restart the workspace service.</p>}
       <p>For a separate agent key, set <code>{"SAT_AGENT_"+selected[3]}</code> in the full installation’s private <code>.env</code> and recreate the workspace service. In a new installation use <strong>Connect more providers for agents</strong>.</p>

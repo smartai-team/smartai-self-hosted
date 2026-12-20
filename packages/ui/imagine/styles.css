@@ -17,3 +17,10 @@ main .sat-imagine-panel .imagine-graph-canvas>div.absolute.top-4>*{pointer-event
 #workspace #imagine-tabs button{border-radius:999px}
 .sat-imagine-panel .imagine-graph-canvas .react-flow__node .nodrag {max-width:100%}
 @media(max-width:390px){#workspace #imagine-tabs button{padding-inline:.66rem}}
+
+#workspace #reference-choices {display:flex;gap:.5rem;align-items:center;overflow-x:auto;max-width:100%;padding:.25rem}
+#workspace #reference-choices button {flex:none;min-width:3rem;height:3rem;padding:0;border-radius:.875rem;background:var(--atelier-field-bg);color:var(--atelier-text)}
+#workspace #reference-choices button:first-child {padding-inline:.875rem;font-size:.8125rem}
+#workspace #reference-choices button[aria-pressed=true] {outline:2px solid var(--atelier-primary);outline-offset:1px}
+#workspace #reference-choices img {width:3rem;height:3rem;object-fit:cover;border-radius:inherit}
+#workspace #image-references small {display:block;padding:.375rem .25rem;overflow-wrap:anywhere}

@@ -86,6 +86,17 @@ try{
  await page.reload();
  await detail.getByText("review.md",{exact:true}).first().waitFor();
  await layout("files");
+ await detail.getByRole("link",{name:"Shared project files"}).click();
+ await page.getByText("No files yet",{exact:true}).waitFor();
+ await click("New file");
+ await page.getByLabel("File name").fill("review.md");
+ await page.getByLabel("Content",{exact:true}).fill("Shared");
+ await click("Save file");
+ await page.getByText("review.md",{exact:true}).first().waitFor();
+ await page.goBack();
+ await detail.getByText("review.md",{exact:true}).first().click();
+ assert.equal(await page.getByLabel("Content",{exact:true}).inputValue(),"Sample");
+ await click("Close");
  const back=()=>page.getByRole("link",{name:"Back to agents"}).click();
  await back();
  await click("List view");
@@ -109,6 +120,13 @@ try{
  assert.equal(await detail.getByText("Local answer 1").count(),0);
  await main.fill("Main message");await main.press("Enter");
  await detail.getByText("Local answer 2").waitFor();
+ await click("Agent Workspace");
+ await detail.getByText("No files yet",{exact:true}).waitFor();
+ await click("New file");
+ await page.getByLabel("File name").fill("review.md");
+ await page.getByLabel("Content",{exact:true}).fill("Main");
+ await click("Save file");
+ await detail.getByText("review.md",{exact:true}).first().waitFor();
  await page.setViewportSize({width:375,height:812});
  await page.goto(origin+"/agents?agent="+id);
  await detail.getByText("Local answer 1").waitFor();
@@ -125,9 +143,17 @@ try{
    if(tab==="Agent Workspace")await detail.getByText("review.md",{exact:true}).first().waitFor();
    await layout("mobile-"+tab.replaceAll(" ","-"));
  }
+ await detail.getByText("review.md",{exact:true}).first().click();
+ assert.equal(await page.getByLabel("Content",{exact:true}).inputValue(),"Sample");
+ await click("Delete file");await click("Confirm");
+ await detail.getByText("No files yet",{exact:true}).waitFor();
+ await page.goto(origin+"/context?tab=files");
+ await page.getByText("review.md",{exact:true}).first().click();
+ assert.equal(await page.getByLabel("Content",{exact:true}).inputValue(),"Shared");
+ await click("Close");
  assert.equal(calls,2);
  assert.deepEqual(errors,[]);
- console.log("Passed agent detail navigation, scoped chat, assignments, scheduling, project files, teams, org chart and mobile layout.");
+ console.log("Passed agent detail navigation, scoped chat, assignments, scheduling, per-agent and shared file isolation, teams, org chart and mobile layout.");
 }finally{
  globalThis.fetch=previous;
  await browser?.close();

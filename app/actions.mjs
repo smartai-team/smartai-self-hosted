@@ -10,6 +10,7 @@ import {
   isRequiredFactoryStep,
 } from "../dist/factories/factoryWorkflow.js";
 import { executeFactoryTick } from "../dist/factories/execute.js";
+import { readImagineReference } from "./imagine-library.mjs";
 import { generateOpenAiImage } from "../dist/imagine/openaiImage.js";
 import { buildResult, pageInstructions, revisePage } from "./build.mjs";
 
@@ -309,11 +310,14 @@ export async function execute(
       return runFactory(workspace, run, turn);
     case "imagine": {
       if (!env.OPENAI_API_KEY) throw Error("IMAGE_PROVIDER_NOT_CONFIGURED");
+      const reference = run.operation?.imageReference
+        ? readImagineReference(workspace.db,run.operation.imageReference) : undefined;
       const image = await generateOpenAiImage(
         {
           cred: { value: env.OPENAI_API_KEY },
           prompt: run.prompt,
           aspectRatio: "1:1",
+          reference,
         },
         {
           fetch: (url, init) =>

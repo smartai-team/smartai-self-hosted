@@ -11,6 +11,9 @@ import { computerSessions } from "./computer.mjs";
 import http from "node:http";
 import {planGateways} from "./plan-gateways.mjs";
 import {chatGPT} from "./chatgpt.mjs";
+import {checkProvider} from "./provider-check.mjs";
+import {desktopClaude} from "./claude-desktop.mjs";
+import {agentFiles} from "./agent-files.mjs";
 import {ownerAuth} from "./owner-auth.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -72,6 +75,8 @@ export function startWorkspace(env = process.env) {
   const plan=chatGPT(workspace.db,env.SAT_CHATGPT_SECRET);
   const directModels=()=>plan ? {models:plan.models(),initial:plan.models()[0]?.id} : availableModels(env);
   const operations = workspaceOperations(workspace.db);
+  const claude=desktopClaude(env);
+  const agentLibrary=agentFiles(workspace.db);
   const oauth=oauthClients(workspace.db,env);
   const records = buildRecords(workspace);
   const library=imagineLibrary(workspace.db);
@@ -252,6 +257,8 @@ export function startWorkspace(env = process.env) {
 
       const browserPort = localPort ? Number(localPort) : server.address()?.port;
       const localHost = browserPort === 80 ? "127.0.0.1" : "127.0.0.1:"+browserPort;
+      const nativeMac=Boolean(claude && req.socket.remoteAddress==="127.0.0.1" &&
+        req.headers.host===localHost && req.socket.localPort===browserPort);
       if (plan && req.method==="GET" && path==="/auth/callback") {
         if(req.headers.host!==localHost)return reply(403,{error:"LOCAL_ONLY"});
         let destination="/settings?plan=failed";
@@ -285,6 +292,8 @@ export function startWorkspace(env = process.env) {
         const {runtime,modelId}=workspace.settings();
         return reply(200,runtime==="lightweight"&&modelId?memory.read(modelId):null);
       }
+      if(req.method==="GET"&&(path==="/api/agent-files"||path==="/api/agent-files/file"))
+        return reply(...agentLibrary.read(path,new URL(req.url,"http://localhost").searchParams));
       if(req.method==="GET"&&path==="/api/imagine/library")return reply(200,library.read());
       if(req.method==="GET"&&path.startsWith("/api/imagine/assets/")){
         const parts=path.split("/");
@@ -361,10 +370,12 @@ export function startWorkspace(env = process.env) {
         return reply(200, {
           ...workspace.settings(),
           ...(agent!==null?{scopedAgent:agent}:{}),
+          ...(feature==="imagine"?{imageProviderReady:Boolean(env.OPENAI_API_KEY)}:{}),
           direct:directModels(),
           // The settings directory shows all supported providers. Agent-only
           // credentials cannot become a workspace default or a plan fallback.
           ...(new URL(req.url,"http://localhost").searchParams.get("directory")==="1" ? {
+            claudeDesktop:nativeMac,
             providerDirectory: availableModels(env).models.map(({id,configured})=>({
               id,configured,additional:additionalIds.has(id)
             })),
@@ -436,7 +447,9 @@ export function startWorkspace(env = process.env) {
         ![
           "/api/oauth/begin","/api/oauth/disconnect",
           "/api/plan/begin","/api/plan/disconnect",
+          "/api/providers/check","/api/providers/claude-desktop",
           "/api/project/save","/api/project/delete",
+          "/api/agent-files/save","/api/agent-files/delete",
           "/api/imagine/assets/save","/api/imagine/assets/delete",
           "/api/imagine/graphs/save","/api/imagine/graphs/delete",
           "/api/runtime",
@@ -478,7 +491,7 @@ export function startWorkspace(env = process.env) {
       for await (const chunk of req) {
         size += chunk.length;
         if (size > (path === "/api/imagine/assets/save" ? 17*1024*1024 :
-          path === "/api/imagine/graphs/save" ? 256*1024 : path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : path==="/api/project/save"?400000:path==="/api/operations/save"?160000:32000))
+          path === "/api/imagine/graphs/save" ? 256*1024 : path === "/api/build/source" ? 1250000 : device && path === "/api/computer/next" ? 1100000 : (path==="/api/project/save"||path==="/api/agent-files/save")?400000:path==="/api/operations/save"?160000:32000))
           return reply(413, { error: "REQUEST_TOO_LARGE" });
         chunks.push(chunk);
       }
@@ -490,6 +503,13 @@ export function startWorkspace(env = process.env) {
       }
       if (!body || typeof body !== "object")
         return reply(400, { error: "INVALID_REQUEST" });
+      if(path==="/api/providers/check")return reply(...await checkProvider(body,env));
+      if(path==="/api/providers/claude-desktop"){
+        if(!nativeMac || req.headers.origin!=="http://"+localHost || req.headers["sec-fetch-site"]!=="same-origin")
+          return reply(403,{status:"unavailable"});
+        return reply(...await claude.handle(body));
+      }
+      if(path.startsWith("/api/agent-files/"))return reply(...agentLibrary.write(path,body));
       if(path.startsWith("/api/imagine/")){
         const [, , , bucket, action]=path.split("/");
         return reply(...library.write(bucket,action,body));
@@ -594,7 +614,7 @@ export function startWorkspace(env = process.env) {
           return reply(202, run);
         } catch (e) {
           if (e.name === "ZodError") return reply(400, { error: "INVALID_DEFINITION" });
-          if (["UNLINK_TEAMS_FIRST","UNLINK_TASKS_FIRST","LINK_CHANGED","STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
+          if (["REMOVE_AGENT_FILES_FIRST","UNLINK_TEAMS_FIRST","UNLINK_TASKS_FIRST","LINK_CHANGED","STOP_SCHEDULE_BEFORE_MODEL_CHANGE", "KIND_CHANGED", "REVISION_CHANGED", "OPERATION_UNAVAILABLE", "INVALID_INTERVAL", "REQUEST_ID_IN_USE"].includes(e.message))
             return reply(409, { error: e.message });
           throw e;
         }
@@ -752,6 +772,11 @@ export function startWorkspace(env = process.env) {
           return reply(409, { error: "CHECK_LIGHTWEIGHT_SETTINGS" });
         edit = revision(workspace, base, false);
       }
+      if(body.feature==="imagine"||body.reference!==undefined||body.sendImageToOpenAI!==undefined){
+        const reference=library.referenceAdmission(body,workspace.get(body.id),Boolean(env.OPENAI_API_KEY));
+        if(reference.error)return reply(reference.status,{error:reference.error});
+        if(reference.operation)edit=reference.operation;
+      }
       const { added, run } = workspace.admit(body.id, body.feature, prompt, edit);
       if (!run) return reply(409, { error: "SELECT_RUNTIME_FIRST" });
       if (run.prompt !== prompt || run.feature !== body.feature ||
@@ -774,6 +799,7 @@ export function startWorkspace(env = process.env) {
   }, 10000);
   clock.unref();
   server.on("close", () => {
+    claude?.close();
     clearInterval(clock);
     if (!pending.size) workspace.close();
   });

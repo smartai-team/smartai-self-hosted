@@ -130,7 +130,7 @@ export function Assets(props: PanelProps){
         <div className="min-w-0">
           <h2 className="text-3xl font-semibold tracking-tight text-[color:var(--atelier-text)]">Assets</h2>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-[color:var(--atelier-text-muted)]">
-            Save a character, product, or scene. Composer uses the name and notes only. Reference images stay on this server.
+            Save a character, product, or scene. In Composer, choose a still to send with your prompt or use the description alone.
           </p>
         </div>
         <button type="button" onClick={startNew} className={MC_CTA_PRIMARY_PILL}>
@@ -204,7 +204,7 @@ export function Assets(props: PanelProps){
 
                 {editingAsset && !dirty && !confirmDelete &&
                   <button type="button" disabled={saveBusy||importBusy} className={MC_CTA_PRIMARY_PILL}
-                    onClick={()=>{goLibrary();void props.onDraft(describeAsset(editingAsset))}}>Use in Composer</button>}
+                    onClick={()=>{goLibrary();void props.onDraft(describeAsset(editingAsset),[editingAsset])}}>Use in Composer</button>}
                   {showSave ? (
                     <button
                       type="button"
@@ -293,7 +293,7 @@ export function Assets(props: PanelProps){
                         id="imagine-asset-creator-title"
                         className="mt-3 text-sm leading-relaxed text-[color:var(--atelier-text-muted)]"
                       >
-                        @{handlePreview} · {meta.sheet}. Type @ in Graph to use the description.
+                        @{handlePreview} · {meta.sheet}. Type @ in Graph to use this asset.
                       </p>
                     ) : (
                       <>

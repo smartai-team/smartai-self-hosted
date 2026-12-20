@@ -1,13 +1,21 @@
 // Local UI qualification with temporary owner, no real provider and no paid runs.
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,rm,readFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {once} from "node:events";
 import {startWorkspace} from "../app/server.mjs";
 const {chromium}=await import(process.env.SAT_PLAYWRIGHT_MODULE||"playwright");
 const dir=await mkdtemp(join(tmpdir(),"sat-imagine-")),password=randomUUID();
+const fixture=await readFile("packages/ui/logo.png");
+const calls=[];
+const originalFetch=globalThis.fetch;
+globalThis.fetch=async(url,init)=>{
+  calls.push({url,form:init?.body});
+  if(url!=="https://api.openai.com/v1/images/edits")throw Error("UNEXPECTED_PROVIDER");
+  return Response.json({data:[{b64_json:fixture.toString("base64")}]});
+};
 const server=startWorkspace({PORT:"0",SAT_OWNER_TOKEN:password,SAT_DATA_DIR:dir,OPENAI_API_KEY:"fixture"});
 let browser;
 try {
@@ -19,6 +27,8 @@ try {
   await page.route("**/*",route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.origin===origin&&(request.method()==="GET"||/^\/api\/imagine\/(assets|graphs)\/(save|delete)$/.test(url.pathname)))return route.continue();
+    if(url.origin===origin&&url.pathname==="/api/runs"&&request.method()==="POST"&&
+      request.postDataJSON()?.sendImageToOpenAI===true)return route.continue();
     unexpected.push(url.pathname);return route.abort();
   });
   page.on("pageerror",e=>errors.push(e.message));
@@ -38,7 +48,7 @@ try {
   await page.getByLabel("Notes",{exact:true}).fill("Glossy red");
   await snap("asset-editor");
   await click("Save asset");
-  const asset=page.getByRole("button",{name:/Ceramic cup/});
+  const asset=page.locator(".sat-imagine-panel").getByRole("button",{name:/Ceramic cup/});
   await asset.waitFor();
   await page.reload();await asset.waitFor();
   await asset.locator("img").evaluate(i=>i.decode());
@@ -50,6 +60,14 @@ try {
   await page.locator(".imagine-asset-dialog").waitFor({state:"detached"});
   await asset.click();await click("Use in Composer");
   assert.match(await page.inputValue("#prompt"),/Teal glaze/);
+  assert.equal(await page.getByRole("button",{name:"Text only",exact:true}).getAttribute("aria-pressed"),"true");
+  await click("Ceramic cup · 1");
+  await snap("imagine-reference");
+  await click("Generate");
+  await page.getByRole("dialog").getByText(/paid API key/).waitFor();
+  await click("Cancel");
+  assert.equal(calls.length,0);
+  await click("Text only");
   await click("Graph");
   const prompt=page.locator(".react-flow__node-prompt textarea");
   await prompt.waitFor();
@@ -99,6 +117,19 @@ try {
   await page.locator("#prompt").waitFor();
   assert.match(await page.inputValue("#prompt"),/Launch photo.+\s+Top down\s+Prop — Ceramic cup. Teal glaze/);
   await page.setViewportSize({width:375,height:820});
+  assert.equal(await page.getByRole("button",{name:"Text only",exact:true}).getAttribute("aria-pressed"),"true");
+  await click("Ceramic cup · 1");
+  await snap("imagine-reference-mobile");
+  await click("Generate");
+  await page.getByRole("dialog").getByText(/paid API key/).waitFor();
+  await snap("imagine-reference-review");
+  await click("Confirm");
+  await page.getByRole("button",{name:"Save to Assets",exact:true}).waitFor();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,"https://api.openai.com/v1/images/edits");
+  assert.match(calls[0].form.get("prompt"),/Top down/);
+  assert.deepEqual(Buffer.from(await calls[0].form.get("image").arrayBuffer()),fixture);
+  assert.equal(await page.locator("#image-references").isVisible(),false);
   await click("Graph");
   await fit();
   await snap("imagine-graph-mobile");
@@ -110,9 +141,11 @@ try {
   await asset.click();await click("Delete asset");await click("Delete asset");
   await asset.waitFor({state:"detached"});
   await page.reload();await click("New asset");assert.equal(await asset.count(),0);
+  assert.equal(calls.length,1);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
-  console.log("Imagine asset upload, notes, filters, edit, reuse, graph draft, undo, redo, save, reload, composer review, mobile and deletion passed.");
+  console.log("Imagine asset upload, notes, filters, edit, reuse, graph draft, undo, redo, save, reload, reference selection, consent, simulated image edit, mobile and deletion passed.");
 }finally{
+  globalThis.fetch=originalFetch;
   await browser?.close();server.close();
   await rm(dir,{recursive:true,force:true});
 }

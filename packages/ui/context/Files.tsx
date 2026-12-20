@@ -6,9 +6,9 @@ import { MC_CTA_PRIMARY_BADGE, MC_CTA_PRIMARY_ICON_BTN } from "../lib/mcCtaClass
 // UserFilesPanel presentation. Local operations store versioned text files only.
 type FilesView = "list" | "grid";
 const FILES_VIEW_STORAGE_KEY = "mc.context.user-files.view";
-function readFilesView(): FilesView {
+function readFilesView(key:string): FilesView {
   try {
-    return window.localStorage.getItem(FILES_VIEW_STORAGE_KEY) === "grid" ? "grid" : "list";
+    return window.localStorage.getItem(key) === "grid" ? "grid" : "list";
   } catch {
     return "list";
   }
@@ -65,21 +65,28 @@ type Document = Omit<FileRow,"size"> & { text: string };
 const confirmChange = (message:string) =>
   (window as Window & { satConfirm?: (message:string)=>Promise<boolean> }).satConfirm?.(message) ?? Promise.resolve(false);
 
-async function request<T>(suffix:string, body?: Document): Promise<T> {
-  const response = await fetch("/api/project" + suffix, body ? {
-    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body)
+async function request<T>(agent:string|undefined, suffix:string, body?: Document): Promise<T> {
+  const url = new URL((agent===undefined ? "/api/project" : "/api/agent-files")+suffix, location.origin);
+  if(agent!==undefined && !body)url.searchParams.set("agent",agent);
+  const response = await fetch(url, body ? {
+    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(agent===undefined ? body : {...body,agent})
   } : {cache:"no-store"});
   const data = await response.json();
   if (!response.ok) {
     if(data?.error==="REVISION_CHANGED")throw Error("The file changed. Copy your edits before closing, then reopen the file to see the latest revision.");
+    if(data?.error==="AGENT_NOT_FOUND")throw Error("Agent unavailable. Copy your edits before closing.");
     if(data?.error==="PROJECT_FULL")throw Error("The project has reached its file limit.");
     if(data?.error==="INVALID_FILE")throw Error("Use a valid project path. MEMORY.md is reserved.");
     throw Error("Could not complete this file operation.");
   }
+  if(agent!==undefined){
+    if(data?.agent!==agent)throw Error("Could not verify the agent for this file.");
+    if(!body)return suffix ? data.file : data.files;
+  }
   return data;
 }
 
-function Editor({file,finish}:{file: Document;finish:(notice?:string)=>void}){
+function Editor({agent,file,finish}:{agent?:string;file: Document;finish:(notice?:string)=>void}){
   const ref=useRef<HTMLDialogElement>(null);
   const [draft,set]=useState(file);
   const [busy,lock]=useState(false);
@@ -105,8 +112,8 @@ function Editor({file,finish}:{file: Document;finish:(notice?:string)=>void}){
     fail("");
     try{
       if(remove&&!await confirmChange("Delete "+file.path+"?"+(dirty?" Unsaved edits will also be lost.":"")))return;
-      const result=await request<Omit<Document,"text">>(remove?"/delete":"/save",remove?{...file,text:""}:draft);
-      if(result?.path!==draft.path||!(result.revision>file.revision))throw Error("The change could not be verified. Check the file before retrying.");
+      const result=await request<Omit<Document,"text">&{deleted?:boolean}>(agent,remove?"/delete":"/save",remove?{...file,text:""}:draft);
+      if(result?.path!==draft.path||(remove&&agent!==undefined ? result.deleted!==true : !(result.revision>file.revision)))throw Error("The change could not be verified. Check the file before retrying.");
       finish(remove?"File deleted":"File saved");
     }catch(err){fail(err instanceof Error&&err.name==="Error"?err.message:"Could not verify the file change. Your edits are still here.")}
     finally{lock(false)}
@@ -128,10 +135,15 @@ function Editor({file,finish}:{file: Document;finish:(notice?:string)=>void}){
   </dialog>
 }
 
-export function Files(){
+export function Files({agent}:{agent?:string}){
+  return <FileList key={agent??"shared"} agent={agent}/>;
+}
+
+function FileList({agent}:{agent?:string}){
+  const viewKey=agent===undefined ? FILES_VIEW_STORAGE_KEY : "mc-agent-files-view-v1:"+agent;
   const [rows,setRows]=useState<FileRow[]>();
   const [query,search]=useState("");
-  const [view,choose]=useState<FilesView>(readFilesView);
+  const [view,choose]=useState<FilesView>(()=>readFilesView(viewKey));
   const [active,edit]=useState<Document>();
   const [busy,lock]=useState(true);
   const [error,fail]=useState("");
@@ -140,16 +152,16 @@ export function Files(){
   useEffect(()=>{
     let current=true;
     lock(true);fail("");
-    request<FileRow[]>("").then(data=>{if(current)setRows(data)})
+    request<FileRow[]>(agent,"").then(data=>{if(current)setRows(data)})
       .catch(()=>{if(current)fail("Could not refresh your files.")})
       .finally(()=>{if(current)lock(false)});
     return ()=>{current=false};
-  },[refresh]);
+  },[agent,refresh]);
   async function open(path=""){
     if(busy)return;
     report("");fail("");lock(true);
     try{
-      const file=path?await request<Document|null>("/file?path="+encodeURIComponent(path)):{path:"",text:"",revision:0};
+      const file=path?await request<Document|null>(agent,"/file?path="+encodeURIComponent(path)):{path:"",text:"",revision:0};
       if(!file||file.path!==path)fail("File unavailable. Refresh your files.");
       else edit(file);
     }catch{fail("Unable to open this file.")}
@@ -157,17 +169,17 @@ export function Files(){
   }
   const entries=(rows??[]).filter(file=>file.path.toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="min-w-0 space-y-4">
-    {!!rows?.length&&<input type="search" aria-label="Search files" placeholder="Search files" value={query} onChange={e=>search(e.target.value)}
+    {(agent!==undefined||!!rows?.length)&&<input type="search" aria-label="Search files" placeholder={agent===undefined?"Search files":"Search by file or folder name..."} value={query} onChange={e=>search(e.target.value)}
       className="w-full rounded-full bg-[color:var(--atelier-field-bg)] px-4 py-2 text-sm font-medium text-[color:var(--atelier-text)]"/>}
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="text-sm font-semibold">Your files</div>
+      <div className="text-sm font-semibold">{agent===undefined?"Your files":"Workspace"}</div>
       <div className="flex flex-wrap items-center gap-2">
         <button className={MC_CTA_PRIMARY_ICON_BTN} aria-label="New file" disabled={busy} onClick={()=>open()}>+</button>
         {!!rows?.length&&<>
           <div className="flex rounded-full bg-[color:var(--atelier-field-bg)] p-1">
             {(["list","grid"] as const).map(layout=>
               <button key={layout} aria-pressed={layout===view} className={"inline-flex items-center gap-1.5 "+(layout===view?MC_CTA_PRIMARY_BADGE:"rounded-full px-2.5 py-1 text-xs font-semibold text-[color:var(--atelier-text-muted)]")}
-                onClick={()=>{choose(layout);try{localStorage.setItem(FILES_VIEW_STORAGE_KEY,layout)}catch{ /* Keep the in-memory preference. */ }}}>
+                onClick={()=>{choose(layout);try{localStorage.setItem(viewKey,layout)}catch{ /* Keep the in-memory preference. */ }}}>
                 <ViewIcon name={layout}/>{layout==="grid"?"Grid":"List"}
               </button>)}
           </div>
@@ -179,7 +191,7 @@ export function Files(){
     {error&&<p role="alert">{error} <UiButton onClick={()=>reload(n=>n+1)}>Refresh</UiButton></p>}
     {busy&&<p role="status">Loading files…</p>}
     {!busy&&!error&&rows?.length===0&&<div className="flex min-h-[42vh] items-center justify-center py-2">
-      <RuntimeEmptyState title="No files yet" description="Create a text file here or save one from your project in Chat." ctaLabel="Create file" graphic={<FolderPlusGraphic/>} onAction={()=>open()}/>
+      <RuntimeEmptyState title="No files yet" description={agent===undefined?"Create a text file here or save one from your project in Chat.":"Create a text file for this agent’s workspace."} ctaLabel="Create file" graphic={<FolderPlusGraphic/>} onAction={()=>open()}/>
     </div>}
     {!busy&&!!rows?.length&&!entries.length&&<p>No files match that search.</p>}
     <ul className={view==="grid"?"grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4":"divide-y divide-[color:var(--atelier-border)]"}>
@@ -194,6 +206,6 @@ export function Files(){
         </button>
       </li>)}
     </ul>
-    {active&&<Editor file={active} finish={message=>{edit(undefined);if(message){report(message);search("");reload(n=>n+1);}}}/>}
+    {active&&<Editor agent={agent} file={active} finish={message=>{edit(undefined);if(message){report(message);search("");reload(n=>n+1);}}}/>}
   </section>
 }

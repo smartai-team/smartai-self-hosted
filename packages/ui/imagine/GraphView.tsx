@@ -5,7 +5,7 @@ import { ImagineGraphSessions } from "./ImagineGraphSessions";
 import { CastNode, GraphNodeFrame, ImagineEdge, InSocket, OutSocket, PromptNode } from "./Nodes";
 import { GraphActions, useGraphActions } from "./actions";
 import { confirmEdit, library, problem, type PanelProps, type Graph } from "./library";
-import { draftText, inputs, outputs, readDoc, valid, type Kind, type Doc } from "./graphDoc";
+import { shotDraft, inputs, outputs, readDoc, valid, type Kind, type Doc } from "./graphDoc";
 import { createDefaultImagineGraph } from "./defaultDoc";
 
 const modelId="gpt-image-2";
@@ -125,7 +125,10 @@ function Canvas({assets,graphs,setGraphs,onDraft,tab}:PanelProps){
   }
   function review(id:string){
     fail("");
-    try{void onDraft(draftText(current,id,assets))}
+    try{
+      const draft=shotDraft(current,id,assets);
+      void onDraft(draft.text,draft.references);
+    }
     catch(e){fail(problem(e))}
   }
   async function load(g?:Graph,imported?:Doc){
@@ -231,7 +234,7 @@ function Canvas({assets,graphs,setGraphs,onDraft,tab}:PanelProps){
       <button type="button" disabled={!history.current.past.length} onClick={()=>undo(false)}>Undo</button>
       <button type="button" disabled={!history.current.future.length} onClick={()=>undo(true)}>Redo</button>
       <span role="status">{dirty?"Unsaved changes":active?"Saved":""}</span>
-      <span>Review one shot in Composer. References use text only.</span>
+      <span>Review one shot in Composer and choose an optional reference image.</span>
     </div>
     {error&&<p role="alert">{error}</p>}
   </GraphActions.Provider>

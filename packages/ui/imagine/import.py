@@ -58,7 +58,7 @@ export function Assets(props: PanelProps){
 ''' +parts(601,624)+'''
                 {editingAsset && !dirty && !confirmDelete &&
                   <button type="button" disabled={saveBusy} className={MC_CTA_PRIMARY_PILL}
-                    onClick={()=>{goLibrary();void props.onDraft(describeAsset(editingAsset))}}>Use in Composer</button>}
+                    onClick={()=>{goLibrary();void props.onDraft(describeAsset(editingAsset),[editingAsset])}}>Use in Composer</button>}
 '''+parts(625,742)+parts(776,802)+'''
                         <StillPicker remaining={remaining} busy={importBusy} jobs={props.jobs} upload={upload} addRun={addRun}/>
                         {showNotes ? (
@@ -70,9 +70,9 @@ export function Assets(props: PanelProps){
 body=body.replace('apiUrl(still.url)','still.url').replace('apiUrl(url)','url').replace('apiUrl(shots[0]!)','shots[0]!')
 body=body.replace('creatingMoodboard ? openMoodboard() : ','').replace('!editingId && canSave','dirty && canSave')
 body=body.replace('onBlur={() => void renameAsset()}','').replace('editingId || name.trim()', 'editingId || name.trim() || stills.length')
-body=body.replace('Name a face, a prop, a place, or train a look. Type @ in Composer or Graph to lock a sheet.', 'Save a character, product, or scene. Composer uses the name and notes only. Reference images stay on this server.')
+body=body.replace('Name a face, a prop, a place, or train a look. Type @ in Composer or Graph to lock a sheet.', 'Save a character, product, or scene. In Composer, choose a still to send with your prompt or use the description alone.')
 body=body.replace('What are you locking?', 'What are you saving?').replace('Composer and Graph will keep this identity on the next shot.', 'Choose a reference type for this sheet.')
-body=body.replace('Type this in Composer or Graph.', 'Type @ in Graph to use the description.').replace('in Composer or Graph.', 'in Graph.')
+body=body.replace('Type this in Composer or Graph.', 'Type @ in Graph to use this asset.').replace('in Composer or Graph.', 'in Graph.')
 body=body.replace('disabled={saveBusy}','disabled={saveBusy||importBusy}').replace('onClick={() => setFilter(row)}','aria-pressed={filter===row} onClick={() => setFilter(row)}')
 body=body.replace('className="mt-1 block text-sm', 'className="mt-1 block text-sm').replace('                    \n','\n')
 body="\n".join(line.rstrip() for line in body.splitlines())

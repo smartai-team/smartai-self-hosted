@@ -165,6 +165,6 @@ export function AgentDetail({agent,roster,stale}:Props){
     <div hidden={tab!=="chat"}><AgentChat agent={agent} history={runs} stale={stale}/></div>
     {tab==="overview"&&<Overview agent={agent} roster={roster} runs={runs} go={go}/>}
     {tab==="automation"&&<Automations agent={agent} roster={roster} stale={stale}/>}
-    {tab==="files"&&<><p className="text-sm">Project files are shared across this local workspace. Agent instructions are in Advanced Settings.</p><Files/></>}
+    {tab==="files"&&<><Files agent={agent.id}/><p className="text-xs text-[color:var(--atelier-text-muted)]">Saved for @{agent.handle} only. Files aren’t sent to the model automatically. <a className="underline" href="/context?tab=files">Shared project files</a></p></>}
   </section>;
 }

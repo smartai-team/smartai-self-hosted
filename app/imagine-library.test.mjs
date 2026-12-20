@@ -99,3 +99,71 @@ test("owner-only library survives reopening and the provider directory distingui
   assert.equal(data.direct.models.some(m=>m.configured),false);
   assert.equal(JSON.stringify(data).includes(env.SAT_AGENT_ANTHROPIC_API_KEY),false);
 });
+
+test("references require a single current workspace still, an API key and explicit OpenAI consent",t=>{
+  const lib=store(t);
+  const saved=lib.write("assets","save",asset())[1].asset;
+  const ref={asset:saved.id,id:saved.urls[0].split("/").pop(),revision:saved.revision};
+  const request={feature:"imagine",reference:ref,sendImageToOpenAI:true};
+  const admit=(change={},ready=true)=>lib.referenceAdmission({...request,...change},null,ready);
+  assert.equal(admit({sendImageToOpenAI:undefined}).status,400);
+  assert.equal(admit({sendImageToOpenAI:"true"}).status,400);
+  assert.equal(admit({reference:undefined}).status,400);
+  assert.equal(admit({feature:"chat"}).status,400);
+  assert.equal(admit({},false).status,409);
+  assert.equal(store(t).referenceAdmission(request,null,true).status,409);
+  assert.equal(admit({reference:{...ref,asset:randomUUID()}}).status,409);
+  assert.equal(admit({reference:{...ref,id:"https://example.org/photo.png"}}).status,400);
+  assert.deepEqual(admit(),{operation:{imageReference:ref}});
+  const gif=lib.write("assets","save",{...asset(),images:["data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="]})[1].asset;
+  assert.equal(admit({reference:{asset:gif.id,revision:1,id:gif.urls[0].split("/").pop()}}).status,400);
+  const updated=lib.write("assets","save",{...saved,notes:"Blue",images:saved.urls})[1].asset;
+  assert.equal(admit().status,409);
+  assert.equal(admit({reference:{...ref,revision:updated.revision}}).operation.imageReference.revision,2);
+});
+
+test("a confirmed image edit cannot replay or silently turn into a text generation",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"sat-reference-")), password=randomUUID();
+  const server=startWorkspace({PORT:"0",SAT_DATA_DIR:dir,SAT_OWNER_TOKEN:password,OPENAI_API_KEY:"fixture"});
+  t.after(async()=>{await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});});
+  await once(server,"listening");
+  const root="http://127.0.0.1:"+server.address().port;
+  const requestFetch=globalThis.fetch;
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    calls.push({url,body:init.body});
+    return Response.json({data:[{b64_json:png}]});
+  });
+  function request(path,body){
+    return requestFetch(root+path,{method:body?"POST":"GET",headers:{
+      "content-type":"application/json",authorization:"Basic "+Buffer.from("owner:"+password).toString("base64")
+    },body:body&&JSON.stringify(body)});
+  }
+  const {asset:sheet}=await (await request("/api/imagine/assets/save",asset())).json();
+  const ref={asset:sheet.id,id:sheet.urls[0].split("/").pop(),revision:sheet.revision};
+  const plain={id:randomUUID(),feature:"imagine",prompt:"Test photograph"};
+  const post=body=>request("/api/runs",body);
+  const edit={...plain,reference:ref,sendImageToOpenAI:true};
+  assert.equal((await post({...plain,reference:ref})).status,400);
+  assert.equal(calls.length,0);
+  assert.equal((await post(edit)).status,202);
+  assert.equal((await post(edit)).status,200);
+  assert.equal((await post(plain)).status,409);
+  assert.equal((await post({...edit,reference:{...ref,id:randomUUID()}})).status,409);
+  assert.equal((await request("/api/imagine/assets/delete",sheet)).status,200);
+  assert.equal((await post(edit)).status,200);
+  assert.equal((await post({...edit,id:randomUUID()})).status,409);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].url,"https://api.openai.com/v1/images/edits");
+  assert.equal(calls[0].body.get("image").type,"image/png");
+  assert.equal(Buffer.from(await calls[0].body.get("image").arrayBuffer()).toString("base64"),png);
+  const receipt=await (await request("/api/runs/"+plain.id)).json();
+  assert.equal(receipt.status,"complete");
+  assert.equal(JSON.stringify(receipt).includes(png),false);
+  const textOnly={...plain,id:randomUUID()};
+  assert.equal((await post(textOnly)).status,202);
+  assert.equal((await post({...edit,id:textOnly.id})).status,409);
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].url,"https://api.openai.com/v1/images/generations");
+  assert.equal(JSON.parse(calls[1].body).prompt,plain.prompt);
+});

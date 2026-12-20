@@ -35,6 +35,22 @@ function verifyStill(bytes,mime){
   check(ok[mime]===true,400,"INVALID_STILL");
 }
 
+// Only a current still in this workspace is eligible. Resolve again at execution,
+// never fetch a URL or persist an additional copy of its bytes in the run.
+export function readImagineReference(db, reference) {
+  const {asset,id,revision}=reference;
+  const row=db.prepare(`
+    SELECT still.mime, still.bytes
+    FROM imagine_stills AS still JOIN imagine_library AS sheet ON sheet.id=still.asset
+    WHERE sheet.bucket='assets' AND sheet.id=? AND sheet.revision=?
+      AND sheet.document IS NOT NULL AND still.id=?
+  `).get(asset,revision,id);
+  check(row,409,"REFERENCE_CHANGED_REOPEN_ASSET");
+  verifyStill(row.bytes,row.mime);
+  check(row.mime!=="image/gif",400,"CHOOSE_A_PNG_JPEG_OR_WEBP_REFERENCE");
+  return {mimeType:row.mime,bytes:row.bytes};
+}
+
 // Use the authenticated workspace's SQLite file. Never fetch a caller-supplied URL.
 export function imagineLibrary(db){
   db.exec(`
@@ -120,6 +136,31 @@ export function imagineLibrary(db){
   return {
     read:()=>({assets:list("assets"),graphs:list("graphs")}),
     still,
+    referenceAdmission(body,prior,ready) {
+      const previous=prior?.operation?.imageReference;
+      const conflict={status:409,error:"REQUEST_ID_IN_USE"};
+      if(body.reference===undefined && body.sendImageToOpenAI===undefined)
+        return previous ? conflict : {};
+      if(body.feature!=="imagine" || body.sendImageToOpenAI!==true)
+        return {status:400,error:"IMAGE_REFERENCE_CONSENT_REQUIRED"};
+      const {asset,id,revision}=body.reference??{};
+      if(typeof asset!=="string"||!uuid.test(asset)||typeof id!=="string"||!uuid.test(id)||
+          !Number.isSafeInteger(revision)||revision<1)
+        return {status:400,error:"INVALID_IMAGE_REFERENCE"};
+      const imageReference={asset,id,revision};
+      if(prior) {
+        if(previous?.asset!==asset||previous.id!==id||previous.revision!==revision)return conflict;
+        // Identical retries return the existing receipt, even after asset deletion.
+      } else {
+        if(!ready)return {status:409,error:"IMAGE_PROVIDER_NOT_CONFIGURED"};
+        try{readImagineReference(db,imageReference)}
+        catch(e){
+          if(e instanceof LibraryError)return {status:e.status,error:e.message};
+          throw e;
+        }
+      }
+      return {operation:{imageReference}};
+    },
     write(bucket,action,input) {
       db.exec("BEGIN IMMEDIATE");
       try {

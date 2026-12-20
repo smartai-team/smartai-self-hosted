@@ -150,6 +150,10 @@ async function api(action, payload) {
 }
 function report(error) {
   const target=scheduleDialog.open?$("schedule-error"):modal.open?$("entry-error"):agentRun.open?$("agent-run-error"):$("status");
+  if (error.message === "REMOVE_AGENT_FILES_FIRST") {
+    target.textContent = "Open Agent Workspace and remove its files before deleting this agent.";
+    return;
+  }
   if (error.message === "UNLINK_TEAMS_FIRST") {
     target.textContent = "Remove this agent from its teams before deleting.";
     return;

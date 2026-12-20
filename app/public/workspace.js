@@ -174,6 +174,7 @@ async function load() {
   if (location.pathname === "/settings") {
     const directory = $("provider-directory");
     directory.providers = {
+      claudeDesktop: state.claudeDesktop===true,
       subscription: state.plan ? { connected: !!state.plan.connected } : null,
       planModels: state.plan ? state.direct.models.map(({id})=>id) : [],
       models: state.providerDirectory ?? state.direct.models,
@@ -189,7 +190,9 @@ async function load() {
   }
   $("model-panel").classList.toggle("sat-connect-banner",previewOnly);
   $("workspace").classList.toggle("sat-preview-only",previewOnly);
-  $("run-button").disabled=!providerReady;
+  const missingImageKey=route==="imagine"&&!state.imageProviderReady;
+  $("run-button").disabled=!providerReady||missingImageKey;
+  $("image-setup").hidden=!missingImageKey;
   $("prompt").readOnly=previewOnly;
   $("detail").inert=previewOnly && route!=="imagine";
   $("setup").hidden = !setup || route==="dashboard";
@@ -274,11 +277,50 @@ function openSavedRun(id) {
   history.pushState(null, "", location.pathname+"?run="+id);
   show(id).catch(report);
 }
-async function reviewImagePrompt(prompt){
+let selectedReference;
+function offerImageReferences(assets=[]){
+  selectedReference=undefined;
+  const choices=$("reference-choices");
+  choices.replaceChildren();
+  $("image-references").hidden=!assets.length;
+  if(!assets.length)return;
+  function option(title,reference,url){
+    const button=document.createElement("button");
+    button.type="button";
+    button.title=title;
+    button.setAttribute("aria-label",title);
+    button.setAttribute("aria-pressed",String(!reference));
+    if(url){
+      const image=document.createElement("img");
+      image.alt="";
+      image.loading="lazy";
+      image.src=url;
+      button.append(image);
+      button.disabled=true;
+      image.onload=()=>{button.disabled=false};
+    }else button.textContent=title;
+    button.onclick=()=>{
+      selectedReference=reference&&{title,reference};
+      for(const item of choices.children)item.setAttribute("aria-pressed",String(item===button));
+      $("reference-status").textContent=reference
+        ? title+" · Generate will ask before sending this still and your prompt to OpenAI."
+        : "Text only. Choose one PNG, JPEG or WebP still to use as a reference.";
+    };
+    choices.append(button);
+  }
+  option("Text only");
+  for(const asset of assets)asset.urls.forEach((url,index)=>{
+    const title=asset.name+" · "+(index+1);
+    option(title,{asset:asset.id,id:url.split("/").pop(),revision:asset.revision},url);
+  });
+  choices.firstElementChild.click();
+}
+async function reviewImagePrompt(prompt,assets=[]){
   const field=$("prompt");
   const before=field.value;
-  if(before && !await window.satConfirm("Replace the current draft with this prompt?"))return;
+  if((before||selectedReference) && !await window.satConfirm("Replace the current draft with this prompt?"))return;
   if (before!==field.value) return;
+  offerImageReferences(assets);
   field.value=prompt;
   selectSurface("composer");
   field.focus();
@@ -597,10 +639,18 @@ $("prompt").addEventListener("keydown",event=>{
 let draftRequest;
 $("run-form").onsubmit = async (event) => {
   event.preventDefault();
-  if(!providerReady || targetPending)return;
+  if(!providerReady || targetPending || $("submit").disabled || $("run-button").disabled)return;
   $("submit").disabled = true;
   const feature = $("feature").value,
     prompt = $("prompt").value.trim();
+  const pick=feature==="imagine"&&route==="imagine"?selectedReference:undefined;
+  if(pick){
+    const consent=await window.satConfirm("Send “"+pick.title+"” and your prompt to OpenAI for one image generation? This uses your paid API key. Only the selected still will be sent.");
+    if(!consent||pick!==selectedReference||prompt!==$("prompt").value.trim()||surface!=="composer"){
+      $("submit").disabled=false;
+      return;
+    }
+  }
   const allowActions =
     !$("action-permission").hidden && $("allow-actions").checked;
   const agent=$("agent-picker").selectedOptions[0];
@@ -631,16 +681,21 @@ $("run-form").onsubmit = async (event) => {
     !draftRequest || allowProject!==draftRequest.allowProject ||
     allowActions !== draftRequest.allowActions ||
     feature !== draftRequest.feature ||
+    JSON.stringify(pick?.reference)!==JSON.stringify(draftRequest.reference) ||
     prompt !== draftRequest.prompt
   )
-    draftRequest = { id: crypto.randomUUID(), feature, prompt, allowActions, allowProject, memory:feature==="chat"&&state.runtime==="lightweight"?memory.consent():undefined };
+    draftRequest = { id: crypto.randomUUID(), feature, prompt, allowActions, allowProject,
+      ...(pick?{reference:pick.reference,sendImageToOpenAI:true}:{}), memory:feature==="chat"&&state.runtime==="lightweight"?memory.consent():undefined };
   try {
     const run = await api("/api/runs", draftRequest);
     draftRequest = null;
     $("allow-project").checked=false;
     $("allow-actions").checked = false;
     $("demo-guidance").hidden=true;
-    $("prompt").value = "";
+    if(feature!=="imagine" || (pick===selectedReference && prompt===$("prompt").value.trim())){
+      $("prompt").value = "";
+      if(feature==="imagine")offerImageReferences();
+    }
     await load();
     history.pushState(null,"",location.pathname+"?run="+run.id);
     await show(run.id);

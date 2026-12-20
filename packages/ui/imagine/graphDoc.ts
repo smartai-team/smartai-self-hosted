@@ -46,7 +46,7 @@ export function readDoc(raw:unknown):Doc{
   return result;
 }
 
-export function draftText(doc:Doc,id:string,assets:Asset[]){
+export function shotDraft(doc:Doc,id:string,assets:Asset[]){
   const visited=new Set<string>(),refs=new Set<string>(),parts:string[]=[];
   function visit(key:string){
     if(visited.has(key))return;
@@ -66,11 +66,13 @@ export function draftText(doc:Doc,id:string,assets:Asset[]){
     }
   }
   visit(id);
+  const references:Asset[]=[];
   for(const assetId of refs){
     const asset=assets.find(a=>a.id===assetId);
     if(!asset)throw Error("A reference is missing. Connect a saved asset before continuing.");
     parts.push(describeAsset(asset));
+    references.push(asset);
   }
   if(!parts.length)throw Error("Enter a prompt for this shot or connect a prompt node.");
-  return parts.join("\n\n");
+  return {text:parts.join("\n\n"),references};
 }
