@@ -93,6 +93,14 @@ function Controls({
     button.current?.focus();
   }
   function go(s: Section | null) {
+    if (!s && section)
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLButtonElement>(
+            '[data-chat-section="' + section + '"]',
+          )
+          ?.focus(),
+      );
     select(s);
     search("");
     error("");
@@ -104,6 +112,23 @@ function Controls({
       if (!(e.target as Element).closest("#chat-plus")) close();
     };
     const key = (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const nodes = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            "#chat-plus " +
+              (section ? ".plus-sub" : ".plus-root") +
+              " :is(button,a,input)",
+          ),
+        );
+        if (nodes.length) {
+          e.preventDefault();
+          const i = nodes.indexOf(document.activeElement as HTMLElement);
+          nodes[
+            (i + (e.key === "ArrowDown" ? 1 : i < 0 ? 0 : -1) + nodes.length) %
+              nodes.length
+          ].focus();
+        }
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         if (section) go(null);
@@ -251,14 +276,6 @@ function Controls({
     close();
     if (row.kind === "agent") {
       if (picker.disabled || !bridge.ready()) return;
-      if (
-        picker.value !== row.id &&
-        prompt().value.trim() &&
-        !(await (window as any).satConfirm(
-          "Move this draft to " + row.name + "?",
-        ))
-      )
-        return;
       picker.value = row.id;
       picker.dispatchEvent(new Event("change"));
       prompt().focus();
@@ -343,6 +360,7 @@ function Controls({
             {sections.map((s) => (
               <button
                 key={s.section}
+                data-chat-section={s.section}
                 type="button"
                 role="menuitem"
                 className={ROW_CLASS}
@@ -382,26 +400,51 @@ function Controls({
               />
               {section === "tasks" && (
                 <div className="flex">
-                  <a className={ROW_CLASS} href="/tasks?new=1">
+                  <a
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={ROW_CLASS}
+                    href="/tasks?new=1"
+                  >
                     ＋ New task
                   </a>
-                  <a className={ROW_CLASS} href="/tasks">
+                  <a
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={ROW_CLASS}
+                    href="/tasks"
+                  >
                     Task board
                   </a>
                 </div>
               )}
               {section === "connectors" && (
-                <a className={ROW_CLASS} href="/connectors">
+                <a
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={ROW_CLASS}
+                  href="/connectors"
+                >
                   Manage connectors
                 </a>
               )}
               {section === "skills" && (
-                <a className={ROW_CLASS} href="/skills">
+                <a
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={ROW_CLASS}
+                  href="/skills"
+                >
                   Manage skills
                 </a>
               )}
               {section === "model" && (
-                <a className={ROW_CLASS} href="/settings">
+                <a
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={ROW_CLASS}
+                  href="/settings"
+                >
                   Manage models
                 </a>
               )}

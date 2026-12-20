@@ -628,6 +628,7 @@ export function startWorkspace(env = process.env) {
           if (pending.size >= 8) return reply(429, { error: "WORKSPACE_BUSY" });
           const thread=def.kind==="delegation"?chats.thread(body.id,body.chatParent,def):null;
           if(thread===false)return reply(409,{error:"CHAT_CHANGED"});
+          if(thread && chats.running(thread))return reply(409,{error:"CHAT_IN_PROGRESS"});
           const { run } = workspace.admit(body.id, def.kind, body.brief, def,thread);
           if (!run) return reply(409, { error: "SELECT_RUNTIME_FIRST" });
           launch(run);

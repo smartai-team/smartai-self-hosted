@@ -174,6 +174,10 @@ try {
     await root.getByText(name, { exact: true }).waitFor();
   await root.getByText("Tasks").click();
   await page.getByText("Check the agenda").waitFor();
+  assert.equal(
+    await page.locator(".plus-sub a:not([target=_blank])").count(),
+    0,
+  );
   await snap("chat-plus");
   await page.getByText("Check the agenda").click();
   assert.match(await page.inputValue("#prompt"), /Review agenda/);
@@ -234,7 +238,25 @@ try {
   await click("Stop and transcribe");
   await page.getByLabel("Transcript").waitFor();
   assert.equal(turns.length, 3);
+  await page.getByLabel("Transcript").fill("Edited voice note");
+  const requestIds = [];
+  await page.route("**/api/runs", async (route) => {
+    requestIds.push(route.request().postDataJSON().id);
+    if (requestIds.length === 1) {
+      await route.fetch();
+      await route.abort();
+    } else await route.continue();
+  });
   await click("Send to Main agent and read aloud");
+  await page.getByText(/Couldn’t confirm delivery/).waitFor();
+  assert.equal(
+    await page.getByLabel("Transcript").inputValue(),
+    "Edited voice note",
+  );
+  await click("Send to Main agent and read aloud");
+  await page.getByText("Saved reply 4", { exact: true }).waitFor();
+  assert.equal(requestIds[0], requestIds[1]);
+  assert.equal(turns.length, 4);
   await page.getByText("Saved reply 4", { exact: true }).waitFor();
   await click("Disconnect");
   await click("Close voice chat");

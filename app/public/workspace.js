@@ -124,6 +124,7 @@ $("confirm-restart").onclick = async () => {
       return;
     }
     await load();
+    history.pushState(null,"",location.pathname+"?run="+run.id);
     await show(run.id);
   } catch (err) {
     report(err);
@@ -518,7 +519,7 @@ async function show(id) {
     $("status").textContent = "Restarted";
     const button = document.createElement("button");
     button.textContent = "View replacement run";
-    button.onclick = () => show(run.replacement).catch(report);
+    button.onclick = () => openSavedRun(run.replacement);
     box.append(button);
     await load();
     return;
@@ -685,7 +686,13 @@ async function loadAgents(){
     $("run-form").inert=false;
     history.replaceState(null,"","/chat");
   }
-  picker.onchange=()=>{
+  picker.onchange=async ()=>{
+    if($("prompt").value.trim() && picker.value!==picker.dataset.last){
+      const next=picker.value, label=picker.selectedOptions[0]?.dataset.name||"Main agent";
+      picker.value=picker.dataset.last||"";
+      if(!await window.satConfirm("Move this draft to "+label+"?"))return;
+      picker.value=next;
+    }
     $("allow-project").checked=$("allow-actions").checked=false;
     if(displayed && !chatParent()){
       ++displayRequest;clearTimeout(monitoring);
@@ -703,6 +710,7 @@ function updateActionControl() {
   const picker=$("agent-picker");
   if(picker.value||!chat)$("chat-intro").hidden=true;
   $("agent-target").hidden=!chat||picker.options.length===1;
+  picker.dataset.last=picker.value;
   window.satChat?.sync();
   const custom=chat&&picker.value;
   const chosen=picker.selectedOptions[0]?.dataset.model;

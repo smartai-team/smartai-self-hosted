@@ -44,6 +44,7 @@ export function Voice({ agent, target, revision, send, close }: Props) {
     [problem, error] = useState("");
   const [transcript, review] = useState(""),
     [muted, mute] = useState(false);
+  const pending = useRef<{ text: string; id: string } | null>(null);
   const [destination] = useState({ agent, target, revision });
   const connection = providers?.[provider];
   const audio = useRef<HTMLAudioElement>(null);
@@ -90,11 +91,13 @@ export function Voice({ agent, target, revision, send, close }: Props) {
           ? "Check the key and its voice permissions."
           : e.message === "VOICE_CONNECTION_CHANGED"
             ? "The connection changed. Reopen voice chat."
-            : e.message === "VOICE_TARGET_CHANGED"
-              ? "The chat changed. Close voice and check the current agent."
-              : e.message === "REPLY_UNAVAILABLE"
-                ? "Couldn’t play the reply. Check chat history before retrying."
-                : "Couldn’t complete voice setup or playback. Check your connection and API access.",
+            : e.message === "VOICE_SEND_UNKNOWN"
+              ? "Couldn’t confirm delivery. Check chat history before editing or resending. Retrying unchanged uses the same request."
+              : e.message === "VOICE_TARGET_CHANGED"
+                ? "The chat changed. Close voice and check the current agent."
+                : e.message === "REPLY_UNAVAILABLE"
+                  ? "Couldn’t play the reply. Check chat history before retrying."
+                  : "Couldn’t complete voice setup or playback. Check your connection and API access.",
     );
   }
   useEffect(() => {
@@ -240,15 +243,21 @@ export function Voice({ agent, target, revision, send, close }: Props) {
     const call = ref.current,
       signal = call.controller.signal;
     const text = transcript.trim();
-    review("");
+    if (!pending.current || pending.current.text !== text)
+      pending.current = { text, id: crypto.randomUUID() };
+    let acknowledged = false;
+    error("");
     stage("Waiting for " + destination.agent + "…");
     try {
       const id = await send(
-        crypto.randomUUID(),
+        pending.current.id,
         text,
         destination.target,
         destination.revision,
       );
+      acknowledged = true;
+      pending.current = null;
+      review("");
       for (let i = 0; i < 120 && !signal.aborted; i++) {
         const r = await fetch("/api/runs/" + id, { signal });
         if (!r.ok) throw Error();
@@ -280,8 +289,15 @@ export function Voice({ agent, target, revision, send, close }: Props) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       throw Error();
-    } catch {
-      if (!signal.aborted) fail(Error("REPLY_UNAVAILABLE"));
+    } catch (e: any) {
+      if (!signal.aborted)
+        fail(
+          acknowledged
+            ? Error("REPLY_UNAVAILABLE")
+            : e.message === "VOICE_TARGET_CHANGED"
+              ? e
+              : Error("VOICE_SEND_UNKNOWN"),
+        );
     }
   }
   return (
@@ -381,7 +397,14 @@ export function Voice({ agent, target, revision, send, close }: Props) {
                     >
                       Send to {destination.agent} and read aloud
                     </button>
-                    <button onClick={() => review("")}>Discard</button>
+                    <button
+                      onClick={() => {
+                        pending.current = null;
+                        review("");
+                      }}
+                    >
+                      Discard
+                    </button>
                   </>
                 ) : (
                   <>

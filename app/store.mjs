@@ -156,6 +156,7 @@ export function openWorkspace(dir, initialModel = null) {
         original.feature,
         original.prompt,
         original.operation,
+        original.threadId,
       );
       if (!added) throw Error("REQUEST_ID_IN_USE");
       db.prepare("INSERT INTO restarts VALUES (?,?)").run(

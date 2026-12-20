@@ -55,5 +55,8 @@ export function chatHistory(db){
       WHERE (threadId=? OR id=?) AND rowid<(SELECT rowid FROM runs WHERE id=?)
       AND feature=? ORDER BY rowid DESC LIMIT 40`).all(run.threadId,run.threadId,run.id,run.feature).reverse();
   }
-  return {page,pin,thread,earlier};
+  function running(root){
+    return !!db.prepare("SELECT 1 FROM runs WHERE (id=? OR threadId=?) AND status='running' LIMIT 1").get(root,root);
+  }
+  return {page,pin,thread,earlier,running};
 }

@@ -73,4 +73,7 @@ test("a continued session keeps its original title and pin, and isolates agent r
  assert.equal(history.thread(randomUUID(),child),false);
  assert.equal(history.thread(randomUUID(),child,{...agent,revision:2}),false);
  assert.equal(history.thread(randomUUID(),child,agent),child);
+ assert.ok(history.running(child));
+ ws.db.prepare("UPDATE runs SET status='complete' WHERE id=?").run(child);
+ assert.ok(!history.running(child));
 });
