@@ -1,3 +1,4 @@
+import { StarterSkills } from "./StarterSkills";
 import { useState, type ReactNode } from "react";
 import { MC_CTA_PRIMARY_PILL } from "../lib/mcCtaClasses";
 const SKILLS_PILL_PRIMARY_CLASS = MC_CTA_PRIMARY_PILL;
@@ -68,6 +69,7 @@ export function SkillCollection<T extends {name:string; skill:string}>({installe
             + New Skill
           </button>
       </header>
+      <StarterSkills search={installedSearch} />
       {hasAnySkills ? (
         <div className="space-y-3">
           <label className="block max-w-2xl">
@@ -84,7 +86,7 @@ export function SkillCollection<T extends {name:string; skill:string}>({installe
           {filtersActive ? (
             <p className="text-sm font-medium [color:var(--atelier-text-muted)]">
               Showing <span className="[color:var(--atelier-text)]">{filteredCards.length}</span> of {installedCards.length}{" "}
-              skills
+              custom skills
               {" · "}
               <button
                 type="button"
@@ -100,7 +102,7 @@ export function SkillCollection<T extends {name:string; skill:string}>({installe
               {filteredCards.map((item) => renderInstalledCard(item))}
             </div>
           ) : (
-            <p className="text-sm [color:var(--atelier-text-muted)]">No skills match. Try a different search or clear filters.</p>
+            <p className="text-sm [color:var(--atelier-text-muted)]">No custom skills match. Try a different search or clear filters.</p>
           )}
         </div>
       ) : null}
@@ -152,7 +154,7 @@ export function SkillCollection<T extends {name:string; skill:string}>({installe
             </div>
             <div className="px-6 pb-6 pt-5">
               <h2 className="skills-installed-enter-2 text-lg font-semibold [color:var(--atelier-text)]">
-                Add your first skill
+                Link a custom skill
               </h2>
               <p className="skills-installed-enter-3 mt-1 text-sm [color:var(--atelier-text-muted)]">
                 Link a SKILL.md in your workspace to run its instructions on demand or on a schedule.

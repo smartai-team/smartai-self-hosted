@@ -12,6 +12,7 @@ export type RuntimeId = keyof typeof runtimeLabels;
 export type Message = { role: "user" | "assistant"; content: string };
 export interface Turn {
   modelId?: string;
+  effort?: "none" | "minimal" | "low" | "medium" | "high";
   factoryResult?: boolean;
   reviewedWindowJpeg?: string;
   images?: string[];
@@ -43,7 +44,7 @@ export function createRuntimeRouter(
   gateways?: {
     enabled(id:RuntimeId):boolean;
     dispatch(id:RuntimeId,modelId:string,body:object,signal:AbortSignal,
-      send:(body:object)=>Promise<Response>):Promise<Response>;
+      send:(body:object)=>Promise<Response>, effort?: Turn["effort"]):Promise<Response>;
   },
 ) {
   const connections = {
@@ -234,6 +235,7 @@ export function createRuntimeRouter(
       const requestBody = {
           model,
           input: wireInput,
+          ...(turn.effort && (subscription || target?.provider === "openai") ? {reasoning:{effort:turn.effort}} : {}),
           stream: false,
           instructions,
           ...(nativeTools && toolkit
@@ -282,7 +284,7 @@ export function createRuntimeRouter(
           method:"POST",headers,redirect:"error",body:JSON.stringify(body),signal
         });
         const response=plan && id!=="lightweight"
-          ? await gateways!.dispatch(id,turn.modelId!,requestBody,signal,transmit)
+          ? await gateways!.dispatch(id,turn.modelId!,requestBody,signal,transmit,turn.effort)
           : await transmit(requestBody);
         if (!response.ok) throw new Error("RUNTIME_HTTP_" + response.status);
         result=await response.json();

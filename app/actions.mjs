@@ -187,6 +187,7 @@ export async function execute(
     if(!selected)throw Error("AGENT_MODEL_UNAVAILABLE");
     return selected.run(assignedModel?"lightweight":run.runtime, {
       ...request,
+      effort: grants.effort,
       // A pre-picker workspace used OpenAI. Never switch its old schedule or
       // in-flight chat to another provider just because a key was removed.
       modelId: assignedModel?.replace(/^extra\//,"") ?? run.modelId ?? (run.runtime==="lightweight"?"openai/"+(env.SAT_LIGHTWEIGHT_MODEL||"gpt-4.1-mini").replace(/^openai\//,""):undefined),

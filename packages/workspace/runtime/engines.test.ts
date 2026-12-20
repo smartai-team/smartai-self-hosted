@@ -304,3 +304,27 @@ test("a single confirmed Hermes task ends at the saved ID without an extra model
   assert.equal(requests,1);
   assert.equal(text,"Saved task (ID task_saved).");
 });
+
+for (const runtime of ["lightweight","hermes","openclaw"] as const) {
+  test(runtime + " ChatGPT plan carries the admitted effort without changing gateway settings", async () => {
+    const seen: unknown[]=[];
+    const result={status:"completed",output:[{type:"message",role:"assistant",content:[{type:"output_text",text:"Done"}]}]};
+    const router=createRuntimeRouter(configuration,async()=>{ throw new Error("unexpected network"); },undefined,{
+      models:()=>[{id:"chatgpt/gpt-6-sol"}],
+      async run(body) { seen.push((body as any).reasoning?.effort); return result; }
+    },{
+      enabled:()=>true,
+      async dispatch(engine,id,body,_signal,_send,effort) {
+        assert.equal(engine,runtime);
+        assert.equal(id,"chatgpt/gpt-6-sol");
+        assert.equal("reasoning" in body,false);
+        seen.push(effort);
+        return Response.json(result);
+      }
+    });
+    for (const effort of ["high",undefined] as const) {
+      assert.equal(await router.run(runtime,{session:"test",agent:"main",modelId:"chatgpt/gpt-6-sol",effort,prompt:"test"}),"Done");
+    }
+    assert.deepEqual(seen,["high",undefined]);
+  });
+}

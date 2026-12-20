@@ -23,10 +23,10 @@ search = search.replace('Search by name, id, agent, or team…', 'Search by name
 search = search.replace('Search installed skills', 'Search skills')
 
 # A local operation refers to a directory. It does not install files or grant access.
-empty = fragment('      {!hasAnySkills ? (', '                {discoverEnabled ? "Install your first skill"')
+empty = fragment('      {!hasAnySkills ? (', '                {discoverEnabled ? "Install a custom skill"')
 style = re.search(r'<style>\{`(.*?)`\}</style>', empty, re.S)
 empty = empty.replace(style[0], '')
-empty += '''                Add your first skill
+empty += '''                Link a custom skill
               </h2>
               <p className="skills-installed-enter-3 mt-1 text-sm [color:var(--atelier-text-muted)]">
                 Link a SKILL.md in your workspace to run its instructions on demand or on a schedule.
@@ -53,7 +53,8 @@ card += '''
   );
 }
 '''
-view = '''import { useState, type ReactNode } from "react";
+view = '''import { StarterSkills } from "./StarterSkills";
+import { useState, type ReactNode } from "react";
 import { MC_CTA_PRIMARY_PILL } from "../lib/mcCtaClasses";
 ''' + fragment('const SKILLS_PILL_PRIMARY_CLASS =', 'const SKILLS_PILL_SECONDARY_CLASS') + fragment('const SKILLS_SEARCH_FIELD_CLASS =', 'const INSTALLED_FILTER_CHIP_IDLE_CLASS') + '''
 export function InstalledSkillCard({displayName, scopeLabel, onCardClick}: {
@@ -75,6 +76,7 @@ export function SkillCollection<T extends {name:string; skill:string}>({installe
       <header className="flex flex-wrap items-start justify-end gap-3">
 ''' + header + '''
       </header>
+      <StarterSkills search={installedSearch} />
       {hasAnySkills ? (
 ''' + search + empty + '''
     </section>
@@ -83,6 +85,7 @@ export function SkillCollection<T extends {name:string; skill:string}>({installe
 '''
 
 files = {
+    'StarterSkills.tsx': (root / 'StarterSkills.tsx').read_text(),
     'PageTitleWithInfo.tsx': (root / 'PageTitleWithInfo.tsx').read_text(),
     'SkillCollection.tsx': view,
     'styles.css': style[1].strip() + '\n' + (target / 'local.css').read_text(),

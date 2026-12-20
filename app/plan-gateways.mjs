@@ -80,10 +80,10 @@ export function planGateways(plan,env,record) {
   const active=new Map();
   const keys={openclaw:env.SAT_PLAN_CLAW,hermes:env.SAT_PLAN_HERMES};
   const enabled=id=>Boolean(plan && /^[a-f0-9]{64}$/.test(keys[id]??"") && keys.openclaw!==keys.hermes);
-  async function dispatch(id,modelId,body,signal,send) {
+  async function dispatch(id,modelId,body,signal,send,effort) {
     if(!enabled(id)||!plan.models().some(m=>m.id===modelId))throw Error("RUNTIME_NOT_CONFIGURED");
     const token=randomUUID();
-    const lease={id,model:modelId.slice("chatgpt/".length),session:plan.session(),seen:new Set(),busy:false,
+    const lease={id,effort,model:modelId.slice("chatgpt/".length),session:plan.session(),seen:new Set(),busy:false,
       completed:0,controller:new AbortController()};
     lease.signal=AbortSignal.any([lease.controller.signal,signal]);
     active.set(token,lease);
@@ -120,6 +120,8 @@ export function planGateways(plan,env,record) {
       const [candidate]=found;
       if(candidate.busy||candidate.error||candidate.signal.aborted||candidate.seen.size>=13)return reject(409);
       const request=planRequest(body,candidate.model);
+      // Trust only the choice bound to this admitted turn, never client hints.
+      if(candidate.effort)request.reasoning={effort:candidate.effort};
       const fingerprint=digest(JSON.stringify(request)).toString("hex");
       if(candidate.seen.has(fingerprint))return reject(409);
       lease=candidate;

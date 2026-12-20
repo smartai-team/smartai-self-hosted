@@ -254,3 +254,16 @@ main:has(#chat-frame #workspace:not([hidden],.sat-preview-only)){padding:1rem;mi
 .chat-file-preview pre { max-height:15rem; overflow:auto; white-space:pre-wrap }
 .meeting-speaker { display:flex; align-items:center; gap:.5rem; font-size:.875rem; margin:.8rem 0 .35rem }
 :root[data-theme="dark"] #session-panel { --atelier-primary-strong:color-mix(in srgb,var(--atelier-primary) 34%,white) }
+
+#chat-frame .chat-thinking{padding:.4rem .5rem .65rem;font-size:.75rem;color:var(--atelier-text-muted)}
+#chat-frame .chat-thinking strong{display:block;margin-bottom:.4rem}
+#chat-frame .chat-thinking button{font-size:.75rem;font-weight:600;line-height:1.5;padding:.35rem .45rem;border-radius:.5rem}
+#chat-frame .chat-thinking button:disabled{opacity:.5}
+#chat-frame .chat-thinking p{margin:.5rem 0 0}
+#chat-frame .chat-provider{border-top:1px solid var(--atelier-border)}
+#chat-frame .chat-provider>button{font-size:.75rem;letter-spacing:.03em;font-weight:700;color:var(--atelier-text-muted)}
+#chat-frame .chat-models{margin:0 0 .4rem .8rem;border-left:1px solid var(--atelier-border);padding-left:.25rem}
+#chat-frame .chat-thinking button:enabled:hover{background:var(--atelier-hover-soft)}
+#chat-frame .chat-thinking button[aria-pressed=true],#chat-frame .chat-models button[aria-checked=true]{background:var(--atelier-primary-soft);color:var(--atelier-primary-strong)}
+#chat-frame .chat-provider>button[aria-expanded=true]{background:transparent;color:var(--atelier-text)}
+:root[data-theme="dark"] #chat-frame .composer-popups{--atelier-primary-strong:color-mix(in srgb,var(--atelier-primary) 34%,white)}

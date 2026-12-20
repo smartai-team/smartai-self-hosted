@@ -29,7 +29,7 @@ export function fakeProvider(state) {
       case "https://auth.openai.com/.well-known/jwks.json":
         return Response.json({keys:[{...publicKey.export({format:"jwk"}),kid:"key"}]});
       case "https://api.openai.com/v1/models":
-        return Response.json({models:[{slug:"hidden"},{slug:"eligible",display_name:"Example",visibility:"list"}]});
+        return Response.json({models:[{slug:"hidden"},{slug:"eligible",display_name:"Example",visibility:"list",supported_reasoning_levels:state.levels}]});
       case "https://api.openai.com/v1/responses": {
         state.calls++;
         assert.equal(o.headers.Authorization,"Bearer temporary-access");
@@ -38,6 +38,7 @@ export function fakeProvider(state) {
         assert.equal(req.stream,true);
         assert.ok(Array.isArray(req.input));
         assert.equal(req.model,"eligible");
+        state.reasoning=req.reasoning;
         if(state.streamError)return new Response("data: "+JSON.stringify({
           type:"response.failed",response:{error:{code:state.streamError}}
         })+"\n\n");

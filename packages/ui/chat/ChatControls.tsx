@@ -1,3 +1,5 @@
+import { starterSkills } from "../skills/StarterSkills";
+import { ChatModelMenu, preference } from "./ChatModelMenu";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -59,13 +61,14 @@ function report(text: string) {
 }
 function insert(value: string) {
   const field = prompt();
-  if (field.readOnly || field.value.length + value.length > field.maxLength) {
+  if (field.readOnly || field.value.length - (field.selectionEnd - field.selectionStart) + value.length > field.maxLength) {
     report("This message is too long. Shorten it or choose a smaller file.");
-    return;
+    return false;
   }
   field.setRangeText(value, field.selectionStart, field.selectionEnd, "end");
   field.dispatchEvent(new Event("input"));
   field.focus();
+  return true;
 }
 function Controls({
   bridge,
@@ -128,7 +131,7 @@ function Controls({
           document.querySelectorAll<HTMLElement>(
             "#chat-plus " +
               (section ? ".plus-sub" : ".plus-root") +
-              " :is(button,a,input)",
+              " :is(button:enabled,a,input)",
           ),
         );
         if (nodes.length) {
@@ -230,7 +233,7 @@ function Controls({
       report("Dictation is unavailable in this browser.");
     }
   }
-  const rows =
+  const rows: Item[] =
     section === "agents"
       ? Array.from(picker.options)
           .filter((o) => !o.disabled)
@@ -240,16 +243,12 @@ function Controls({
             kind: "agent",
             agent: o.dataset.agent || "main",
           }))
-      : section === "model"
-        ? state.direct.models
-            .filter(
-              (m) =>
-                m.configured && (state.plan || state.runtime === "lightweight"),
-            )
-            .map((m) => ({ id: m.id, name: m.label || m.id, kind: "model" }))
-        : options;
-  const filtered: Item[] = rows.filter((r) =>
-    r.name.toLowerCase().includes(query.trim().toLowerCase()),
+      : options;
+  const starters: Item[] = section === "skills" ? starterSkills
+    .filter(skill => !rows.some(row => row.skill === skill.token))
+    .map(skill => ({id:"starter:"+skill.token,name:skill.title,kind:"starter",skill:skill.token,body:skill.draft})) : [];
+  const filtered: Item[] = [...starters,...rows].filter((r) =>
+    [r.name,r.skill].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );
   async function choose(row: Item) {
     close();
@@ -273,6 +272,11 @@ function Controls({
       } catch {
         report("Could not update the model. Refresh settings and try again.");
       }
+    } else if (row.kind === "starter") {
+      if (!insert(row.body || "")) return;
+      if (row.skill === "create-task")
+        report(picker.value || bridge.meeting() ? "This chat can draft a task. Use Tasks to save it." :
+          "To save a task, enable edits in Chat settings and confirm when sending. Otherwise you’ll get a draft.");
     } else if (row.kind === "skill") insert("/" + row.skill + " ");
     else if (row.kind === "connector") insert("@" + row.name + " ");
     else
@@ -410,22 +414,15 @@ function Controls({
                   Manage skills
                 </a>
               )}
-              {section === "model" && (
-                <a
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={ROW_CLASS}
-                  href="/settings"
-                >
-                  Manage models
-                </a>
-              )}
               {section === "projects" && (
                 <button type="button" className={ROW_CLASS} onClick={settings}>
                   Chat settings
                 </button>
               )}
-              {problem || loading || !filtered.length ? (
+              {section === "skills" && problem && filtered.length > 0 && <p role="status" className="p-2 text-xs">Custom skills are unavailable.</p>}
+              {section === "model" ? (
+                <ChatModelMenu state={state} agent={current} meeting={!!bridge.meeting()} query={query} choose={choose} />
+              ) : (problem && section !== "skills") || loading || !filtered.length ? (
                 <EmptyMenuMessage>
                   {problem ||
                     (loading
@@ -445,8 +442,7 @@ function Controls({
                   >
                     {row.agent && <AgentAvatar agentId={row.agent} size="sm" />}
                     <span className="flex-1 truncate">{row.name}</span>
-                    {((row.kind === "agent" && picker.value === row.id) ||
-                      (row.kind === "model" && state.modelId === row.id)) &&
+                    {(row.kind === "agent" && picker.value === row.id) &&
                       "✓"}
                   </button>
                 ))
@@ -581,6 +577,8 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
   field.addEventListener("input", sync);
   return {
     sync,
+    thinking: () => bridge && !bridge.meeting()
+      ? preference(bridge.settings(),agents().selectedOptions[0]).level : undefined,
     attachments,
     attachmentsBusy,
     clearAttachments,

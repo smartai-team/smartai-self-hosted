@@ -12,7 +12,7 @@ function fixture(run=async()=>reply) {
   const calls=[],tokens=[];
   const gateways=planGateways({models:()=>[{id:"chatgpt/a"},{id:"chatgpt/b"}],session:()=>"first",
     run(...args){calls.push(args);return run(...args)}},env,n=>tokens.push(n));
-  const dispatch=(send,id="openclaw",model="a")=>gateways.dispatch(id,"chatgpt/"+model,{},new AbortController().signal,send);
+  const dispatch=(send,id="openclaw",model="a",effort)=>gateways.dispatch(id,"chatgpt/"+model,{},new AbortController().signal,send,effort);
   async function call(instructions,id="openclaw",key=keys[id],headers={},extra={}) {
     const body={model:"owner-plan",messages:[{role:"system",content:instructions},{role:"user",content:"hello"}],...extra};
     const req=Readable.from([Buffer.from(JSON.stringify(body))]);
@@ -83,3 +83,18 @@ test("stream only complete tool arguments and omit unavailable counts",async()=>
   },"hermes");
   assert.deepEqual(f.tokens,[]);
 });
+
+for (const id of ["openclaw", "hermes"]) {
+  test(id+" binds effort to its plan request and ignores gateway-supplied alternatives", async () => {
+    const {dispatch,call,calls}=fixture();
+    for (const effort of ["medium",undefined]) {
+      await dispatch(async ({instructions})=>{
+        assert.equal((await call(instructions,id,undefined,{},{
+          reasoning_effort:"high", reasoning:{effort:"high"},
+        })).status,200);
+        return ok;
+      },id,"a",effort);
+    }
+    assert.deepEqual(calls.map(([request])=>request.reasoning),[{effort:"medium"},undefined]);
+  });
+}
