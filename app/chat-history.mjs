@@ -5,18 +5,20 @@ const invalid=[400,{error:"INVALID_CHAT_SELECTION"}];
 export function chatHistory(db){
   db.exec("CREATE TABLE IF NOT EXISTS chat_pins(run TEXT PRIMARY KEY, pinned INTEGER NOT NULL, revision INTEGER NOT NULL)");
   const rows=db.prepare(`
-    SELECT r.id, r.rowid AS cursor, r.status,
-      substr(root.prompt,1,150) AS title,
+    SELECT r.id, r.rowid AS cursor, r.status, r.feature, root.id AS rootId,
+      CASE WHEN r.feature='meeting' THEN substr(json_extract(root.operation,'$.name'),1,150)
+           ELSE substr(root.prompt,1,150) END AS title,
+      CASE WHEN r.feature='delegation' THEN json_extract(r.operation,'$.id') END AS operationId,
       CASE WHEN r.feature='delegation' THEN json_extract(r.operation,'$.agent') ELSE 'main' END AS agent,
       coalesce(p.pinned,0) AS pinned, coalesce(p.revision,0) AS revision
     FROM runs r JOIN runs root ON root.id=coalesce(r.threadId,r.id) LEFT JOIN chat_pins p ON p.run=root.id
-    WHERE r.feature IN ('chat','delegation')
+    WHERE r.feature IN ('chat','delegation','meeting')
       AND NOT EXISTS (SELECT 1 FROM runs later WHERE later.threadId=root.id AND later.rowid>r.rowid)
       AND (coalesce(p.pinned,0)<? OR (coalesce(p.pinned,0)=? AND r.rowid<?))
     ORDER BY coalesce(p.pinned,0) DESC, r.rowid DESC LIMIT 31`);
   const save=db.prepare(`INSERT INTO chat_pins(run,pinned,revision)
     SELECT coalesce(r.threadId,r.id),?,?+1 FROM runs r LEFT JOIN chat_pins p ON p.run=coalesce(r.threadId,r.id)
-    WHERE r.id=? AND r.feature IN ('chat','delegation') AND coalesce(p.revision,0)=?
+    WHERE r.id=? AND r.feature IN ('chat','delegation','meeting') AND coalesce(p.revision,0)=?
     ON CONFLICT(run) DO UPDATE SET pinned=excluded.pinned,revision=excluded.revision`);
   function page(query){
     const cursor=query.get("cursor");

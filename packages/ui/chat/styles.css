@@ -225,3 +225,13 @@ main:has(#chat-frame #workspace:not([hidden],.sat-preview-only)){padding:1rem;mi
 }
 
 #chat-grants:empty{display:none}
+
+#session-panel .session-heading,#session-panel .session-agent{display:flex;align-items:center;gap:.25rem}
+#session-panel .session-heading{padding-inline:.25rem;margin-bottom:.5rem}
+#session-panel .session-heading h2{margin:0;flex:1}
+#session-panel .session-heading label:focus-within{outline:2px solid var(--atelier-primary);outline-offset:2px}
+#session-panel .session-agent>button:first-child{border-radius:.75rem}
+#session-panel .session-agent>button:first-child:hover,#session-panel .new-session:hover{background:var(--atelier-hover-soft)}
+#session-panel .new-session{border-radius:.75rem;font-weight:600;color:var(--atelier-primary-strong)}
+#session-panel section p{font-size:.8125rem;color:var(--atelier-text-muted);padding:.25rem}
+#session-panel .session-heading label{display:inline-flex;align-items:center;justify-content:center;margin:0}
