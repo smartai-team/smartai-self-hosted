@@ -12,6 +12,11 @@ import {
   ROW_CLASS,
   EmptyMenuMessage,
 } from "./CloudControls";
+import {
+  attachmentDraft,
+  Attachments,
+  type AttachmentState,
+} from "./Attachments";
 import { Voice } from "./Voice";
 
 type Model = { id: string; label?: string; configured: boolean };
@@ -25,6 +30,8 @@ type Bridge = {
   };
   selectModel: (id: string) => Promise<void>;
   ready: () => boolean;
+  meeting: () => string | undefined;
+  images: () => boolean;
   sendVoice: (
     id: string,
     text: string,
@@ -60,10 +67,12 @@ function insert(value: string) {
 }
 function Controls({
   bridge,
+  draft,
   voiceSlot,
   identity,
 }: {
   bridge: Bridge;
+  draft: AttachmentState;
   voiceSlot: HTMLElement;
   identity: HTMLElement;
 }) {
@@ -219,38 +228,6 @@ function Controls({
       report("Dictation is unavailable in this browser.");
     }
   }
-  async function attach(files: File[]) {
-    const draft = prompt().value,
-      target = picker.value;
-    try {
-      if (!files.length) return;
-      if (files.some((f) => f.size > 24000) || files.length > 5) throw Error();
-      const parts = await Promise.all(
-        files.map(async (f) => {
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(
-            await f.arrayBuffer(),
-          );
-          if (text.includes("\0") || !text.trim()) throw Error();
-          return (
-            "\n\n[Attached text: " + f.name + "]\n" + text + "\n[/Attachment]\n"
-          );
-        }),
-      );
-      if (
-        !bridge.ready() ||
-        picker.value !== target ||
-        prompt().value !== draft
-      ) {
-        report("Draft changed. Choose your files again.");
-        return;
-      }
-      insert(parts.join(""));
-    } catch {
-      report(
-        "Choose up to five UTF-8 text files. The message limit is 6,000 characters.",
-      );
-    }
-  }
   const rows =
     section === "agents"
       ? Array.from(picker.options)
@@ -311,18 +288,7 @@ function Controls({
         <AgentAvatar agentId={current?.dataset.agent || "main"} size="lg" />,
         identity,
       )}
-      <input
-        type="file"
-        multiple
-        accept="text/*,.md,.csv,.json,.ts,.tsx,.py,.js,.yaml,.yml"
-        hidden
-        ref={file}
-        onChange={(e) => {
-          const files = Array.from(e.target.files || []);
-          e.target.value = "";
-          void attach(files);
-        }}
-      />
+      <Attachments file={file} draft={draft} ready={ready} />
       <button
         type="button"
         ref={button}
@@ -348,9 +314,13 @@ function Controls({
               className={ROW_CLASS}
               role="menuitem"
               type="button"
+              disabled={draft.busy}
+              title="Up to five images, PDFs, DOCX or text files, 8 MB each"
               onClick={() => {
                 close();
-                file.current?.click();
+                if (bridge.meeting())
+                  report("Files can only be attached in a single-agent chat.");
+                else file.current?.click();
               }}
             >
               <MenuGlyph>+</MenuGlyph>
@@ -485,18 +455,21 @@ function Controls({
       )}
       {createPortal(
         <>
-          {!prompt().value.trim() && (
-            <button
-              type="button"
-              className="round-control"
-              title="Enter full voice chat mode"
-              aria-label="Voice chat"
-              disabled={!ready || listening}
-              onClick={() => setVoice(true)}
-            >
-              <AudioIcon phone />
-            </button>
-          )}
+          {!bridge.meeting() &&
+            !draft.parts.length &&
+            !draft.busy &&
+            !prompt().value.trim() && (
+              <button
+                type="button"
+                className="round-control"
+                title="Enter full voice chat mode"
+                aria-label="Voice chat"
+                disabled={!ready || listening}
+                onClick={() => setVoice(true)}
+              >
+                <AudioIcon phone />
+              </button>
+            )}
           <button
             type="button"
             className="round-control"
@@ -548,7 +521,7 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
   heading.append(el("agent-target"));
   agents().setAttribute("aria-label", "Chat with");
   const grants = slot("chat-grants");
-  composer.before(grants);
+  composer.before(grants, slot("chat-attachments"));
   grants.onclick = () =>
     (el("chat-preferences") as HTMLDialogElement).showModal();
   const settings = document.createElement("button");
@@ -565,11 +538,17 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
   scroll.append(el("chat-intro"), el("detail"));
   const root = createRoot(plus);
   let bridge: Bridge;
+  const { state, attachments, attachmentsBusy, clearAttachments } =
+    attachmentDraft(field, () => bridge);
   function sync() {
     if (!bridge) return;
     const selected = agents().selectedOptions[0];
-    el("workspace-title").textContent = selected?.dataset.name || "Main agent";
-    field.placeholder = "Message @" + (selected?.dataset.agent || "main") + "…";
+    const meeting = bridge.meeting();
+    el("workspace-title").textContent =
+      meeting || selected?.dataset.name || "Main agent";
+    field.placeholder = meeting
+      ? "Message " + meeting + "…"
+      : "Message @" + (selected?.dataset.agent || "main") + "…";
     const permissions = [];
     if ((el("allow-actions") as HTMLInputElement).checked)
       permissions.push("Workspace actions");
@@ -582,14 +561,26 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
       edit.textContent = permissions.join(" · ") + " · Review";
       grants.append(edit);
     }
-    composer.classList.toggle("no-message", !field.value.trim());
+    const draft = state();
+    composer.classList.toggle(
+      "no-message",
+      draft.busy || (!draft.parts.length && !field.value.trim()),
+    );
     root.render(
-      <Controls bridge={bridge} voiceSlot={audio} identity={identity} />,
+      <Controls
+        draft={draft}
+        bridge={bridge}
+        voiceSlot={audio}
+        identity={identity}
+      />,
     );
   }
   field.addEventListener("input", sync);
   return {
     sync,
+    attachments,
+    attachmentsBusy,
+    clearAttachments,
     bind(b: Bridge) {
       bridge = b;
       sync();
