@@ -22,9 +22,44 @@ struct ChatInbox: Equatable {
     let pinned: [ChatSession]
     let unread: [ChatSession]
 
+    /// Keep the directory independent of the inbox, including on a fresh workspace.
+    static func availableAgents(_ agents: [AgentSummary]) -> [AgentSummary] {
+        var seen = Set<String>()
+        return agents.filter {
+            $0.disabled != true && !trim($0.id).isEmpty && seen.insert($0.id).inserted
+        }.sorted {
+            let order = $0.displayName.localizedCaseInsensitiveCompare($1.displayName)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    static func subchatAgent(for session: ChatSession, agents: [AgentSummary]) -> String? {
+        let id = trim(session.agentId)
+        guard !id.isEmpty, trim(session.channelId).isEmpty, session.isDirectDM || session.isSubchat,
+              agents.contains(where: { $0.id == id && $0.disabled != true }) else { return nil }
+        return id
+    }
+
+    /// Reuse even a hidden placeholder. Prefer history when older accounts have multiple mains.
+    static func existingDirect(agentId: String, sessions: [ChatSession]) -> ChatSession? {
+        sessions.filter {
+            trim($0.agentId) == agentId && trim($0.channelId).isEmpty && $0.isDirectDM
+        }.sorted {
+            if hasHistory($0) != hasHistory($1) { return hasHistory($0) }
+            return isMoreRecent($0, than: $1)
+        }.first
+    }
+
+    private static func trim(_ value: String?) -> String {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private static func hasHistory(_ session: ChatSession) -> Bool {
+        !trim(session.lastMessageAt).isEmpty || !trim(session.lastSnippet).isEmpty
+    }
+
     static func build(
         sessions: [ChatSession],
-        agents: [AgentSummary],
         meetings: [MeetingItem]
     ) -> ChatInbox {
         let sortedSessions = sessions.sorted { isMoreRecent($0, than: $1) }
@@ -34,10 +69,10 @@ struct ChatInbox: Equatable {
         var remainingSessions: [ChatSession] = []
 
         for session in sortedSessions {
-            if session.isPinned == true {
-                pinnedSessions.append(session)
-            } else if session.isUnread == true {
+            if session.isUnread == true {
                 unreadSessions.append(session)
+            } else if session.isPinned == true {
+                pinnedSessions.append(session)
             } else {
                 remainingSessions.append(session)
             }
@@ -47,33 +82,25 @@ struct ChatInbox: Equatable {
         var subchatsByAgent: [String: [ChatSession]] = [:]
         var dmByAgent: [String: ChatSession] = [:]
 
+        var agentIds: [String] = []
+        var seen = Set<String>()
         for session in remainingSessions {
-            let channelId = session.channelId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !channelId.isEmpty, !(session.channelName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if let existing = channelMap[channelId] {
-                    if isMoreRecent(session, than: existing) { channelMap[channelId] = session }
-                } else {
-                    channelMap[channelId] = session
-                }
+            let channelId = trim(session.channelId)
+            if !channelId.isEmpty {
+                if channelMap[channelId] == nil { channelMap[channelId] = session }
                 continue
             }
 
-            let agentId = session.agentId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let agentId = trim(session.agentId)
             guard !agentId.isEmpty else { continue }
-
-            if session.mode == "custom" {
+            // Custom threads are intentional even before the first message.
+            guard session.isSubchat || (session.isDirectDM && hasHistory(session)) else { continue }
+            if seen.insert(agentId).inserted { agentIds.append(agentId) }
+            if session.isDirectDM && dmByAgent[agentId] == nil {
+                dmByAgent[agentId] = session
+            } else {
                 subchatsByAgent[agentId, default: []].append(session)
-            } else if session.mode == "agent_main" || session.mode == nil {
-                if let existing = dmByAgent[agentId] {
-                    if isMoreRecent(session, than: existing) { dmByAgent[agentId] = session }
-                } else {
-                    dmByAgent[agentId] = session
-                }
             }
-        }
-
-        for key in subchatsByAgent.keys {
-            subchatsByAgent[key]?.sort { isMoreRecent($0, than: $1) }
         }
 
         let channels = channelMap.values
@@ -87,15 +114,6 @@ struct ChatInbox: Equatable {
                     session: session
                 )
             }
-
-        let agentIds = Array(
-            Set(
-                agents.map(\.id)
-                    + sortedSessions.compactMap(\.agentId)
-                    + dmByAgent.keys
-                    + subchatsByAgent.keys
-            )
-        ).sorted()
 
         let agentRows = agentIds.map { agentId in
             AgentRow(
@@ -119,11 +137,13 @@ struct ChatInbox: Equatable {
     }
 
     private static func isMoreRecent(_ a: ChatSession, than b: ChatSession) -> Bool {
-        recencyTimestamp(a) > recencyTimestamp(b)
+        let left = recencyTimestamp(a), right = recencyTimestamp(b)
+        return left == right ? a.id < b.id : left > right
     }
 
     private static func recencyTimestamp(_ session: ChatSession) -> String {
-        session.lastMessageAt ?? session.updatedAt ?? session.createdAt ?? ""
+        let message = trim(session.lastMessageAt)
+        return message.isEmpty ? (session.updatedAt ?? session.createdAt ?? "") : message
     }
 }
 
