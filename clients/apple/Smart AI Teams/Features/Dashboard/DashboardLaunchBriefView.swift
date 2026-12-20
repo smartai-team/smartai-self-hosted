@@ -151,14 +151,15 @@ struct DashboardLaunchBriefView: View {
     @ViewBuilder
     private func overview(_ p: SATThemePalette, now: Date) -> some View {
         let tasks = open
-        let urgent = tasks.filter { $0.status == "blocked" || $0.status == "needs_approval" || due($0) < now }
-            .sorted { due($0) < due($1) }
+        let urgent = DashboardLogic.attentionItems(tasks, now: now)
         let weekly = DashboardLogic.weeklyCompletions(model.tasks, now: now)
         let buckets = Bucket.allCases.filter { bucket in
             tasks.contains { bucket.columns.contains(SATDisplayColumn.column(forStatus: $0.status)) }
         }
         VStack(alignment: .leading, spacing: 20) {
-            if !urgent.isEmpty { attention(urgent, now: now, palette: p) }
+            #if !targetEnvironment(macCatalyst)
+            if !urgent.isEmpty { attention(urgent.map(\.task), now: now, palette: p) }
+            #endif
             if urgent.isEmpty {
                 let active = tasks.filter { $0.status == "in_progress" }
                 let current = active.max { ($0.assigneeIds?.count ?? 0) < ($1.assigneeIds?.count ?? 0) }
@@ -170,8 +171,12 @@ struct DashboardLaunchBriefView: View {
                             HStack(spacing: 14) {
                                 HStack(spacing: -8) {
                                     ForEach(Array(members.prefix(3))) { member in
+                                        #if targetEnvironment(macCatalyst)
+                                        SATAgentAvatar(agentId: member.id, size: .large)
+                                        #else
                                         Text(String(member.role.prefix(1)).uppercased()).bold()
                                             .frame(width: 44, height: 44).background(p.success.opacity(0.3), in: Circle())
+                                        #endif
                                     }
                                 }
                                 VStack(alignment: .leading, spacing: 4) {
@@ -288,7 +293,12 @@ struct DashboardLaunchBriefView: View {
 
     @ViewBuilder
     private func tasksGrid(palette p: SATThemePalette) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        #if targetEnvironment(macCatalyst)
+        let layout = AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+        #else
+        let layout = AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        #endif
+        layout {
             taskColumn(
                 title: showWelcomePlanSteps
                     ? (workstreamIsLive ? (activeStep?.title ?? "Agents are working") : (workstreamNeedsFinish ? "Finishing welcome plan" : "Welcome plan"))
@@ -486,6 +496,88 @@ struct DashboardLaunchBriefView: View {
         }
     }
 }
+
+#if targetEnvironment(macCatalyst)
+struct DashboardDesktopAttention: View {
+    let items: [DashboardLogic.AttentionItem]
+    let openTask: (String) -> Void
+    @Environment(\.satTheme) private var theme
+    @State private var selection: String?
+
+    var body: some View {
+        let p = theme.palette
+        let index = items.firstIndex { $0.id == selection } ?? 0
+        if items.indices.contains(index) {
+            let item = items[index]
+            let approval = item.task.status == "needs_approval"
+            let accent = approval ? Color.orange : p.danger
+            let icon = approval ? "checklist" : item.task.status == "blocked" ? "nosign" : "clock"
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Needs your attention").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if items.count > 1 {
+                        Text("\(index + 1) of \(items.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                        ForEach([-1, 1], id: \.self) { step in
+                            Button { selection = items[(index + items.count + step) % items.count].id } label: {
+                                Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                                    .foregroundStyle(p.textMuted).frame(width: 40, height: 40).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(step < 0 ? "Previous attention task" : "Next attention task")
+                        }
+                    }
+                }
+                Button { openTask(item.id) } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 16) {
+                            Image(systemName: icon).font(.title).foregroundStyle(accent)
+                                .frame(width: 64, height: 64).background(accent.opacity(0.16), in: Circle())
+                            details(item, accent: accent)
+                                .frame(minWidth: 240, maxWidth: .infinity, alignment: .leading)
+                            action(approval).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            details(item, accent: accent)
+                            action(approval)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.contentShape(Rectangle())
+                }
+            }
+            .padding(20)
+            .foregroundStyle(p.text)
+            .buttonStyle(.plain)
+            .background(LinearGradient(colors: [accent.opacity(0.15), p.surfaceMuted],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+            .background(p.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func details(_ item: DashboardLogic.AttentionItem, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.reasons.joined(separator: " · ")).font(.subheadline.weight(.semibold))
+                .foregroundStyle(accent.mix(with: theme.palette.text, by: 0.35))
+            Text(item.task.title.isEmpty ? "Untitled task" : item.task.title)
+                .font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+            if let due = item.due {
+                Text("Due \(due.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.subheadline).foregroundStyle(theme.palette.textMuted)
+            }
+        }
+    }
+
+    private func action(_ approval: Bool) -> some View {
+        HStack {
+            Text(approval ? "Review request" : "Open task")
+            Image(systemName: "arrow.right")
+        }
+        .font(.subheadline.bold())
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .foregroundStyle(theme.palette.bg)
+        .background(theme.palette.text, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+#endif
 
 // MARK: - Subcomponents
 

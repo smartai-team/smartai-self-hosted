@@ -21,6 +21,10 @@ struct ImagineStudioView: View {
     private var current: Bool { !Task.isCancelled && canUse() && scope == SATWorkspaceScope(session: session) }
 
     @State private var surface = "composer"
+    #if targetEnvironment(macCatalyst)
+    @State private var mode = MacImagineMode.image
+    @State private var brief: MacImagineTemplate?
+    #endif
     private var graphState: SATImagineGraphState { SATImagineWorkspaceMemory.graph(scope) }
     private var library: SATImagineLibraryState { SATImagineWorkspaceMemory.library(scope) }
     private var context: SATImagineContext { SATImagineContext(scope: scope, api: session.makeTenantAPI()?.studio, allowed: { canUse() && scope == SATWorkspaceScope(session: session) }, denied: onDenied) }
@@ -36,14 +40,21 @@ struct ImagineStudioView: View {
                 switch surface {
                 case "graph": ImagineGraphView(state: graphState, library: library, models: models, jobs: jobs, context: context, onJob: addJob, onView: { viewing = $0 })
                 case "assets": ImagineAssetsView(library: library, graph: graphState, jobs: jobs, context: context, onUse: { asset in composerTarget = ImagineComposerTarget(job: nil, useInitialImage: false, asset: asset) }, onGraph: { surface = "graph" })
+                #if targetEnvironment(macCatalyst)
+                case "composer": desktopComposer
+                #endif
                 default: gallery
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task {
+        // Access is resolved asynchronously on first navigation and foregrounding.
+        .task(id: canUse()) {
+            guard current else { return }
             await load()
+            guard current else { return }
             await library.load(context)
+            guard current else { return }
             await graphState.load(context, model: models.first(where: \.available)?.id ?? models.first?.id ?? "")
         }
         .onChange(of: jobs, initial: true) { _, values in graphState.applyJobs(values) }
@@ -54,6 +65,13 @@ struct ImagineStudioView: View {
                 await refreshPending()
             }
         }
+        #if targetEnvironment(macCatalyst)
+        .sheet(item: $brief) { template in
+            if canUse() {
+                MacImagineBrief(template: template, scope: scope)
+            } else { SATStudioAccessPlaceholder() }
+        }
+        #endif
         .sheet(item: $composerTarget) { target in composer(target) }
         .sheet(item: $savingAsset) { job in
             ImagineAssetEditor(library: library, jobs: jobs, context: context, board: false)
@@ -66,6 +84,46 @@ struct ImagineStudioView: View {
             }.satModalEnvironments(session: session, theme: theme)
         }
     }
+
+    #if targetEnvironment(macCatalyst)
+    private var desktopComposer: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Picker("Creation mode", selection: $mode) {
+                        ForEach(MacImagineMode.allCases) { Text($0.rawValue.capitalized).tag($0) }
+                    }.pickerStyle(.segmented).frame(maxWidth: 400)
+                    Spacer()
+                    if loading { ProgressView().controlSize(.small) }
+                    if mode != .faceless {
+                        Button("Create", systemImage: "plus") {
+                            composerTarget = ImagineComposerTarget(job: nil, useInitialImage: false, kind: mode.rawValue)
+                        }
+                        .disabled(!models.contains { $0.kind == mode.rawValue && $0.available })
+                    }
+                }
+                if let error {
+                    HStack {
+                        Text(error).foregroundStyle(theme.palette.danger)
+                        Button("Retry") { Task { await load() } }
+                    }
+                } else if !loading && mode != .faceless && !models.contains(where: { $0.kind == mode.rawValue && $0.available }) {
+                    Text("No \(mode.rawValue) model is available. You can still browse and copy a template.")
+                        .foregroundStyle(theme.palette.textMuted)
+                }
+                MacImagineTemplates(mode: mode) { template in
+                    if mode != .faceless, models.contains(where: { $0.kind == template.mode && $0.available }) {
+                        composerTarget = ImagineComposerTarget(job: nil, useInitialImage: false,
+                            kind: template.mode, templateID: template.id, prompt: template.prompt, aspect: template.aspect)
+                    } else { brief = template }
+                }
+                .id(mode)
+            }
+            .padding(18)
+        }
+        .refreshable { await load() }
+    }
+    #endif
 
     private func addJob(_ result: SATImagineJob) {
         guard current else { return }
@@ -132,7 +190,7 @@ struct ImagineStudioView: View {
     }
 
     private func composer(_ target: ImagineComposerTarget) -> some View {
-        ImagineComposerView(models: models, jobs: jobs, initial: target.job, useInitialImage: target.useInitialImage, assets: library.assets, initialAsset: target.asset, scope: scope, canUse: canUse, onDenied: onDenied) { result in
+        ImagineComposerView(models: models.filter { target.kind == nil || $0.kind == target.kind }, jobs: jobs, initial: target.job, useInitialImage: target.useInitialImage, assets: library.assets, initialAsset: target.asset, seed: target, scope: scope, canUse: canUse, onDenied: onDenied) { result in
             if session.usePreviewData { SATStudioPreview.addJob(result, scope: scope) }
             jobs.removeAll { $0.id == result.id }; jobs.insert(result, at: 0)
         }
@@ -147,13 +205,33 @@ struct ImagineStudioView: View {
         defer { if request == token { loading = false } }
         if session.usePreviewData { models = SATStudioPreview.models; jobs = SATStudioPreview.allJobs(scope: scope); return }
         guard let api = session.makeTenantAPI()?.studio else { error = "Workspace not connected"; return }
+        let previousJobs = jobs
         async let modelResult = SATWorkflowAccessRead.result(operation: { try await api.imagineModels() }, onDenied: { if current { onDenied() } })
         async let jobResult = SATWorkflowAccessRead.result(operation: { try await api.imagineJobs() }, onDenied: { if current { onDenied() } })
-        let (m, j) = await (modelResult, jobResult)
+        let m = await modelResult
         guard current, request == token else { return }
-        do { models = try m.get(); jobs = try j.get() }
+        do { models = try m.get() }
+        catch { self.error = UserFacingError.message(for: error) }
+        let j = await jobResult
+        guard current, request == token else { return }
+        do { jobs = Self.reconcile(previous: previousJobs, current: jobs, fetched: try j.get()) }
         catch { self.error = UserFacingError.message(for: error) }
     }
+
+    /// A list read can overlap generation and status polling. Retain newer receipts
+    /// and never regress a terminal job to a pending state.
+    static func reconcile(previous: [SATImagineJob], current: [SATImagineJob], fetched: [SATImagineJob]) -> [SATImagineJob] {
+        let before = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let incoming = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let keep = current.filter { job in
+            guard let remote = incoming[job.id] else { return before[job.id] != job }
+            if remote.pending != job.pending { return !job.pending }
+            return before[job.id] != job
+        }
+        var seen = Set<String>()
+        return (keep + fetched).filter { seen.insert($0.id).inserted }
+    }
+
     @MainActor private func refreshPending() async {
         guard current, !session.usePreviewData, let api = session.makeTenantAPI()?.studio else { return }
         for job in jobs.filter(\.pending) {
@@ -161,7 +239,7 @@ struct ImagineStudioView: View {
             do {
                 let updated = try await api.imagineJob(job.id)
                 guard current else { return }
-                if let index = jobs.firstIndex(where: { $0.id == updated.id }) { jobs[index] = updated }
+                if let index = jobs.firstIndex(where: { $0.id == updated.id && $0.pending }) { jobs[index] = updated }
             } catch {
                 guard current else { return }
                 if (error as? APIError)?.statusCode == 403 { onDenied(); return }
@@ -176,6 +254,10 @@ private struct ImagineComposerTarget: Identifiable {
     let job: SATImagineJob?
     let useInitialImage: Bool
     var asset: SATImagineAsset? = nil
+    var kind: String? = nil
+    var templateID: String? = nil
+    var prompt: String? = nil
+    var aspect: String? = nil
 }
 
 private struct ImagineComposerView: View {
@@ -188,6 +270,7 @@ private struct ImagineComposerView: View {
     let useInitialImage: Bool
     let assets: [SATImagineAsset]
     let initialAsset: SATImagineAsset?
+    let seed: ImagineComposerTarget
     let scope: SATWorkspaceScope
     var canUse: () -> Bool
     var onDenied: () -> Void
@@ -205,7 +288,10 @@ private struct ImagineComposerView: View {
     @State private var uncertain = false
     @State private var draftClosed = false
     @State private var error: String?
-    private var draftKey: String { (initial?.id ?? initialAsset?.id ?? "new") + (useInitialImage ? ":edit" : ":create") }
+    private var draftKey: String {
+        if let kind = seed.kind { return "studio:\(kind):\(seed.templateID ?? "new")" }
+        return (initial?.id ?? initialAsset?.id ?? "new") + (useInitialImage ? ":edit" : ":create")
+    }
     private var draft: SATImagineDraft { SATImagineDraft(prompt: prompt, modelID: modelID, aspect: aspect, duration: duration, resolution: resolution, frames: frames, uncertain: uncertain || working) }
     private var model: SATImagineModel? { models.first { $0.id == modelID } }
     private var frameJobs: [SATImagineJob] { jobs.filter { $0.status == "completed" && $0.isImage } }
@@ -279,9 +365,10 @@ private struct ImagineComposerView: View {
                     prompt = saved.prompt; modelID = saved.modelID; aspect = saved.aspect; duration = saved.duration; resolution = saved.resolution; frames = saved.frames; uncertain = saved.uncertain
                     return
                 }
-                prompt = initial?.prompt ?? initialAsset.map { "@" + $0.handle + " " } ?? ""
+                prompt = seed.prompt ?? initial?.prompt ?? initialAsset.map { "@" + $0.handle + " " } ?? ""
                 modelID = models.first(where: { $0.id == initial?.modelId && $0.available })?.id ?? models.first(where: \.available)?.id ?? models.first?.id ?? ""
                 resetOptions()
+                if let format = seed.aspect, model?.aspects.contains(format) == true { aspect = format }
                 if let asset = initialAsset, let id = asset.stillIds.first, let roles = model?.capabilities.frames, let role = roles.contains("start") ? "start" : roles.first { frames[role] = id }
                 if useInitialImage, let initial, initial.isImage, initial.status == "completed", let role = model?.capabilities.frames.first { frames[role] = initial.id }
             }

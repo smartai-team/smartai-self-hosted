@@ -47,7 +47,7 @@ private struct ChatWorkspaceView: View {
                         .padding(.vertical, 8)
                         .accessibilityLabel("Chat sections")
                 }
-                if let accessError {
+                if let accessError, (desktopSection ?? selectedStudio) == .chat {
                     HStack {
                         Text(accessError).font(.satCaption).foregroundStyle(theme.palette.textMuted)
                         Spacer()
@@ -113,7 +113,10 @@ private struct ChatWorkspaceView: View {
     private func loadFeatureAccess() async {
         let token = UUID(); accessRequest = token
         featureAccess = nil; accessError = nil
-        guard !session.isShowingCachedWorkspace else { return }
+        guard !session.isShowingCachedWorkspace else {
+            if (desktopSection ?? selectedStudio) != .chat { accessError = "Reconnect to open this studio." }
+            return
+        }
         guard scope == SATWorkspaceScope(session: session) else { return }
         if session.usePreviewData {
             let args = ProcessInfo.processInfo.arguments
@@ -132,8 +135,8 @@ private struct ChatWorkspaceView: View {
         do {
             let response = try await api.fetchPlatformMe(usageDetail: false)
             guard !Task.isCancelled, token == accessRequest, scope == SATWorkspaceScope(session: session) else { return }
-            guard response.ok else { throw APIError.decode }
-            featureAccess = response.featureAccess
+            guard response.ok, let access = response.featureAccess else { throw APIError.decode }
+            featureAccess = access
             selectedStudio = selectedStudio.resolved(featureAccess)
         } catch {
             guard !Task.isCancelled, token == accessRequest, scope == SATWorkspaceScope(session: session) else { return }
@@ -393,7 +396,7 @@ private struct ChatWorkspaceView: View {
                         .tracking(1.2)
                         .foregroundStyle(p.textMuted)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -401,7 +404,7 @@ private struct ChatWorkspaceView: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint(expanded ? "Double tap to collapse" : "Double tap to expand")
 
-            if expanded || section == .directAgents, let trailingAction {
+            if let trailingAction {
                 Button(action: trailingAction) {
                     Image(systemName: trailingIcon)
                         .font(.caption.weight(.bold))
@@ -411,6 +414,7 @@ private struct ChatWorkspaceView: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .disabled(section == .directAgents && openingDirect)
                 .accessibilityLabel(trailingAccessibilityLabel ?? "Add")
             }
@@ -533,6 +537,7 @@ private struct ChatWorkspaceView: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Subchats with @\(row.agentId)")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 }
@@ -549,6 +554,7 @@ private struct ChatWorkspaceView: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("New subchat with @\(row.agentId)")
                 }
             }
@@ -836,7 +842,7 @@ private struct ChatWorkspaceView: View {
     }
 }
 
-private struct DirectChatPicker: View {
+struct DirectChatPicker: View {
     let agents: [AgentSummary]
     let onPick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -853,7 +859,42 @@ private struct DirectChatPicker: View {
 
     var body: some View {
         let results = matches
-        NavigationStack {
+        VStack(spacing: 0) {
+            Text("New chat")
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .overlay(alignment: .leading) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 8)
+            HStack(alignment: .center, spacing: 9) {
+                Image(systemName: "magnifyingglass").foregroundStyle(theme.palette.textMuted)
+                    .accessibilityHidden(true)
+                TextField("Search agents", text: $query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .frame(minHeight: 40)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 32, height: 40)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }
+            .font(.body)
+            .padding(.horizontal, 12)
+            .background(theme.palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
             List(results) { agent in
                 Button { onPick(agent.id) } label: {
                     HStack(spacing: 12) {
@@ -872,15 +913,10 @@ private struct DirectChatPicker: View {
                 .listRowBackground(theme.palette.surface)
             }
             .overlay { if results.isEmpty { ContentUnavailableView.search(text: query) } }
-            .searchable(text: $query, prompt: "Search agents")
-            .navigationTitle("New chat")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .scrollContentBackground(.hidden)
         }
+        .foregroundStyle(theme.palette.text)
+        .background(theme.palette.surface)
     }
 }
 

@@ -43,6 +43,39 @@ enum DashboardLayoutLogic {
         }
     }
 
+    // Respect saved web rows and spans without shrinking widgets below their readable width.
+    // This is display-only. Resizing a Mac window must never rewrite the shared layout.
+    static func desktopRows(_ items: [HomeLayoutItem], width: CGFloat) -> [[HomeLayoutItem]] {
+        var rows: [[HomeLayoutItem]] = []
+        var row: [HomeLayoutItem] = []
+        var used = 0
+        for item in sortedForMobile(items) {
+            let span = min(12, max(1, item.w))
+            let minimum: CGFloat
+            if item.type == "factory" {
+                minimum = item.payload?.factoryWidget == "office" ? 480 : 300
+            } else {
+                switch item.widgetType {
+                case .powerOverview: minimum = 640
+                case .officeView, .recentTasks: minimum = 480
+                case .activeAgents, .commandCenterBrief, .customPrompt, .analyticsChart: minimum = 320
+                default: minimum = isCompactMetricWidget(item) ? 224 : 280
+                }
+            }
+            let narrow = (width + 16) * CGFloat(span) / 12 - 16 < minimum
+            let columns = narrow ? 12 : span
+            if !row.isEmpty, row.first?.y != item.y || used + columns > 12 {
+                rows.append(row)
+                row = []
+                used = 0
+            }
+            row.append(item)
+            used += columns
+        }
+        if !row.isEmpty { rows.append(row) }
+        return rows
+    }
+
     enum GridSection: Identifiable {
         case kpiRow([HomeLayoutItem])
         case widget(HomeLayoutItem)

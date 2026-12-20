@@ -2,6 +2,15 @@ import SwiftUI
 
 struct ArtifactsListView: View {
     @Environment(AppSession.self) private var session
+    var body: some View {
+        let scope = SATWorkspaceScope(session: session)
+        ArtifactCollection(scope: scope).id(scope)
+    }
+}
+
+private struct ArtifactCollection: View {
+    let scope: SATWorkspaceScope
+    @Environment(AppSession.self) private var session
     @Environment(\.satTheme) private var theme
     @State private var artifacts: [ArtifactItem] = []
     @State private var loading = true
@@ -37,6 +46,9 @@ struct ArtifactsListView: View {
                         message: "Agents publish sites, docs, and demos here when work is ready to share."
                     )
                 } else {
+                    #if targetEnvironment(macCatalyst)
+                    MacArtifactGallery(artifacts: visible, scope: scope, open: openArtifact)
+                    #else
                     ScrollView {
                         LazyVStack(spacing: 12) {
                             ForEach(Array(visible.enumerated()), id: \.element.id) { index, artifact in
@@ -53,15 +65,20 @@ struct ArtifactsListView: View {
                         .padding(.top, 12)
                         .satFloatingTabBarContentInset(extra: 12)
                     }
+                    #endif
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        #if targetEnvironment(macCatalyst)
+        .satWorkspaceNavigationBar()
+        #else
         .toolbar(.hidden, for: .navigationBar)
+        #endif
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: session.isShowingCachedWorkspace) { await load() }
         .fullScreenCover(item: $selectedArtifact) { artifact in
             NavigationStack {
                 ArtifactViewerView(artifact: artifact, onClose: { selectedArtifact = nil })
@@ -146,6 +163,7 @@ struct ArtifactsListView: View {
     }
 
     private func openArtifact(_ artifact: ArtifactItem) {
+        guard scope == SATWorkspaceScope(session: session) else { return }
         SATHaptics.light()
         #if targetEnvironment(macCatalyst)
         if let history { history.open(.artifact(artifact)); return }
@@ -179,7 +197,11 @@ struct ArtifactsListView: View {
         }
 
         do {
-            artifacts = try await api.fetchArtifacts(includeArchived: true)
+            let rows = try await api.fetchArtifacts(includeArchived: true)
+            guard !Task.isCancelled, scope == SATWorkspaceScope(session: session) else { return }
+            artifacts = rows
+        } catch is CancellationError {
+            return
         } catch let err {
             error = UserFacingError.message(for: err)
         }

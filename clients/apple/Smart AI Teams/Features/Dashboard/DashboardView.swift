@@ -15,12 +15,20 @@ struct DashboardView: View {
 
     var body: some View {
         NavigationStack {
-            dashboardContent
+            #if targetEnvironment(macCatalyst)
+            GeometryReader { viewport in
+                dashboardContent(width: viewport.size.width)
+                    .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
+            }
+            .satWorkspaceNavigationBar()
+            #else
+            dashboardContent(width: nil)
                 .satWorkspaceNavigationBar()
+            #endif
         }
     }
 
-    private var dashboardContent: some View {
+    private func dashboardContent(width: CGFloat?) -> some View {
         VStack(spacing: 0) {
             DashboardHeaderView(model: model) { dashboardId in
                 Task { await model.selectDashboard(dashboardId, session: session) }
@@ -42,9 +50,11 @@ struct DashboardView: View {
                         DashboardWidgetGridView(
                             model: model,
                             actions: navigationActions,
+                            viewportWidth: width,
                             landingPageURL: resolvedLandingPageURL,
                             workspaceName: session.activeWorkspace?.displayName
                         )
+                        .frame(width: width.map { max(0, $0 - 32) }, alignment: .topLeading)
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .satFloatingTabBarContentInset(extra: 12)
