@@ -82,7 +82,7 @@ export function project(db) {
   }
   return { get, list, change, pinned, apply };
 }
-export function registerProject(db, run, register, signal, packages) {
+export function registerProject(db, run, register, signal, packages, readOnly = false) {
   const store = project(db);
   const read = (path) => {
     const f = store.get(path);
@@ -139,6 +139,7 @@ export function registerProject(db, run, register, signal, packages) {
       return { matches, next: null };
     },
   );
+  if (readOnly) return;
   register(
     "sat_apply_patch",
     "Atomically edit up to 12 distinct project files. Supply current revisions and exact unique non-overlapping before/after pairs against original text. For a new file use revision 0 and one empty before. MEMORY.md is reserved.",

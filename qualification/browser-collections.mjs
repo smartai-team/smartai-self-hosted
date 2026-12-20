@@ -152,7 +152,7 @@ try {
   assert.match(await page.inputValue("#prompt"), /^\/artifact /);
   assert(!(await page.isChecked("#allow-actions")));
   await page.click("#submit");
-  await page.getByText(/Check Allow edits to run this command/).waitFor();
+  await page.locator("#chat-preferences #allow-actions").waitFor();
   assert.match(await page.inputValue("#prompt"), /^\/artifact /);
   assert(!(await page.isChecked("#allow-actions")));
 

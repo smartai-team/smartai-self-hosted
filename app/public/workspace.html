@@ -62,6 +62,21 @@
         <button type="button" id="confirm-restart">Restart now</button>
       </dialog>
       <section id="workspace" hidden>
+        <dialog id="meeting-dialog" aria-labelledby="meeting-heading">
+          <form>
+            <h2 id="meeting-heading">New meeting</h2>
+            <label>Meeting name<input type="text" name="title" maxlength="80"></label>
+            <p>Choose 2–6 participants. Everyone sees the discussion. Each participant uses their configured model once per round.</p>
+            <fieldset aria-label="Participants"></fieldset>
+            <button type="button">Cancel</button>
+            <button type="submit">Start meeting</button>
+          </form>
+        </dialog>
+        <dialog id="chat-preferences" aria-labelledby="preference-title">
+          <button type="button" id="close-preferences" aria-label="Close chat settings">×</button>
+          <h2 id="preference-title">Chat settings</h2>
+          <label><input type="checkbox" id="read-project" checked> Let the main agent read relevant saved project files with your provider</label>
+        </dialog>
         <div class="heading">
           <div class="workspace-mode">
             <h1 id="workspace-title">Chat</h1>

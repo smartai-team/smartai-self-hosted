@@ -43,6 +43,7 @@ test("restart replaces one eligible attempt once, against the reviewed runtime r
       ["d", "imagine"],
     ])
       ws.admit(id, feature, "brief " + id);
+    ws.admit("e","chat","continued",null,"session-root");
     ws.db
       .prepare("UPDATE runs SET status='complete',result='saved' WHERE id='b'")
       .run();
@@ -59,6 +60,7 @@ test("restart replaces one eligible attempt once, against the reviewed runtime r
       () => ws.restart("d", "unused", "hermes", 2),
       /RUN_NO_LONGER_ELIGIBLE/,
     );
+    assert.equal(ws.restart("e","next-chat","hermes",2).run.threadId,"session-root");
     const { run } = ws.restart("a", "new", "hermes", 2);
     assert.equal(run.prompt, "brief a");
     assert.equal(run.runtime, "hermes");

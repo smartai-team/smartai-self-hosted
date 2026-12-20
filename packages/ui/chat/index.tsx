@@ -1,3 +1,5 @@
+import {AgentAvatar} from "../agents/AgentAvatar";
+import { mountChat } from "./ChatControls";
 import { mountHistory } from "./History";
 import { BuildPicker } from "./BuildPicker";
 import { createRoot } from "react-dom/client";
@@ -37,7 +39,7 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
     createRoot(document.getElementById("composer-icon")!).render(build ? <BuildNavIcon /> : <ImagineNavIcon />);
   } else {
     const prompt = document.getElementById("prompt") as HTMLTextAreaElement;
-    if(route==="/chat"){
+    if(route==="/chat" || route==="/"){
       const frame=document.createElement("div");
       frame.id="chat-frame";
       const history=document.createElement("aside");
@@ -47,7 +49,7 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
       const workspace=document.getElementById("workspace")!;
       workspace.before(frame);
       frame.append(history,workspace);
-      Object.assign(window,{satHistory:mountHistory()});
+      Object.assign(window,{satHistory:mountHistory(),satChat:mountChat(composer,prompt)});
     }
     prompt.rows = 1;
     prompt.className = chatInputClass;
@@ -55,6 +57,11 @@ if (composer && ["/", "/chat", "/build", "/imagine"].includes(route)) {
   }
   Object.assign(window, {
     satMessageClass: messageClass,
+    satSpeaker:(el:HTMLElement,agent:string,name:string)=>{
+      const root=createRoot(el);
+      root.render(<><AgentAvatar agentId={agent} size="sm"/><strong>{name}</strong></>);
+      return ()=>root.unmount();
+    },
     satImages: imagine ? mountGallery() : undefined,
   });
 }

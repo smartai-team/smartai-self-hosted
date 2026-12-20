@@ -156,3 +156,101 @@ dialog.sat-build-picker .grid.overflow-y-auto { grid-auto-rows: max-content; ali
  #session-panel {margin-top:.75rem;max-height:45dvh}
  #session-panel[data-open="false"] {display:none}
 }
+
+/* Connected chat is a thread with a docked composer. Keep scrolling inside the thread. */
+main:has(#chat-frame #workspace:not([hidden],.sat-preview-only)){padding:1rem;min-height:0}
+#chat-frame:has(#chat-history:not([hidden])){gap:1.25rem;max-width:none;align-items:stretch}
+#chat-frame:has(#workspace:not([hidden],.sat-preview-only)){height:calc(100dvh - 3.5rem);min-height:22rem}
+#chat-frame #workspace{display:flex;flex-direction:column;min-height:0;min-width:0;padding:0 .5rem}
+#chat-frame #workspace>.heading{display:flex;align-items:center;justify-content:space-between;gap:.625rem;padding-bottom:.75rem;border-bottom:1px solid var(--atelier-border)}
+#chat-frame #workspace :is(#active,#plan-badge,#agent-hint){display:none}
+#chat-frame #workspace .workspace-mode{min-width:0;gap:.75rem}
+#chat-frame #workspace #workspace-title{font:700 1rem/1.4 var(--mc-font-body);letter-spacing:normal;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#chat-frame #workspace #agent-target{position:relative;display:block;margin:0;width:1.5rem;height:1.5rem;font-size:0}
+#chat-frame #workspace #agent-target::after{content:"⌄";position:absolute;inset:0;display:grid;place-content:center;font-size:1rem;pointer-events:none}
+#chat-frame #workspace #agent-target:focus-within{outline:2px solid var(--atelier-primary);border-radius:50%}
+#chat-frame #workspace #agent-picker{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;opacity:0;cursor:pointer;font-size:1rem}
+#chat-frame #chat-thread{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:.75rem .25rem}
+#chat-thread #detail{width:100%;max-width:48rem;margin-inline:auto}
+#chat-frame #workspace>small{font-size:.75rem;line-height:1.4;text-align:center;color:var(--atelier-text-muted);margin:.25rem auto}
+#chat-frame #workspace #run-form{width:100%;margin:.75rem auto .25rem;position:relative}
+#chat-frame #workspace #run-form #composer{display:flex;align-items:end;gap:.125rem}
+#chat-frame #workspace #run-form #prompt{flex:1;min-width:0;outline:none;box-shadow:none;border:0;font-size:1rem;background:transparent}
+#chat-frame #workspace #run-form #run-button{flex:none;min-width:0;padding:0;margin:0}
+#chat-frame #workspace #run-form #submit{margin:0;border-radius:50%;background:#4f46e5;color:#f8fafc;height:2.25rem}
+#chat-frame .no-message #submit{opacity:.6;cursor:default}
+#chat-audio,#chat-plus{display:flex;align-items:center;gap:.125rem}
+#chat-frame .round-control{width:2.25rem;height:2.25rem;display:grid;place-items:center;color:var(--atelier-text);border-radius:50%;flex:none;background:transparent}
+#chat-frame .round-control:is(:hover,[aria-pressed=true],[aria-expanded=true]),#chat-frame .composer-popups [aria-expanded=true]{color:var(--atelier-primary-strong);background:var(--atelier-primary-soft)}
+#chat-frame .round-control:disabled{opacity:.45}
+#chat-frame .composer-popups{position:absolute;left:0;bottom:calc(100% + .5rem);display:flex;align-items:end;gap:.5rem;z-index:50;max-width:100%;container-type:normal}
+.composer-popups [role=menu]{overflow-y:auto;max-height:min(60dvh,30rem);overscroll-behavior:contain}
+#chat-frame .plus-root{width:14.75rem}
+#chat-frame .plus-sub{width:19rem;max-width:100%}
+#chat-frame .composer-popups input{margin:0 0 .25rem;padding:.65rem;font-size:.875rem}
+#chat-frame .composer-popups a{font-size:.875rem}
+#chat-history .new-session{display:block;font-size:.875rem;padding:.625rem .5rem;margin-bottom:.75rem}
+#chat-frame #session-panel{height:100%;max-height:100%;background:var(--atelier-bg-alt)}
+#chat-frame #chat-history{min-height:0;position:static}
+#chat-frame #workspace{container-type:inline-size}
+@container (max-width:36rem){#chat-frame .plus-root[data-expanded=true]{display:none}}
+#chat-frame #status:not(:empty){font-size:.8125rem;margin:0;padding:.25rem .75rem}
+#chat-preferences{max-height:85dvh;overflow:auto}
+#chat-preferences #close-preferences,.voice-modal .voice-close{float:right;font-size:1.5rem;line-height:1;padding:.35rem .6rem}
+#chat-preferences h2,.voice-modal h2{font-size:1.45rem;margin:0 0 1.2rem;font-weight:650}
+.voice-modal{margin:auto;width:min(27rem,calc(100vw - 2rem));max-height:88dvh;overflow:auto;padding:1.5rem;color:var(--atelier-text);background:var(--atelier-surface);border-radius:1.5rem;box-shadow:0 24px 66px #0003}
+.voice-modal::backdrop,#chat-preferences::backdrop{background:#090a1566;backdrop-filter:blur(4px)}
+.voice-modal p{font-size:.875rem;color:var(--atelier-text-muted);margin:1rem 0;line-height:1.55}
+.voice-modal :is(input,textarea){width:100%;padding:.8rem;background:var(--atelier-field-bg);color:inherit;border-radius:.75rem;margin:.5rem 0}
+.voice-modal :is(button,label){font-size:.875rem;font-weight:600}
+.voice-modal button{padding:.625rem 1rem;border-radius:2rem}
+.voice-modal button:hover{background:var(--atelier-hover-soft)}
+.voice-modal .voice-providers{display:flex;border-radius:2rem;padding:.25rem;background:var(--atelier-field-bg)}
+.voice-modal .voice-providers button{flex:1;padding-inline:.25rem}
+.voice-modal button[aria-pressed=true]{background:var(--atelier-surface);box-shadow:0 1px 4px #0002}
+.voice-modal a{color:var(--atelier-text);text-decoration:underline}
+.voice-modal button.voice-primary{background:var(--atelier-primary);color:white}
+.voice-modal [role=alert]{color:var(--atelier-text);font-weight:600}
+@media(max-width:1099px){
+ #chat-frame:has(#chat-history:not([hidden])){grid-template-rows:auto minmax(0,1fr);gap:.625rem}
+ #chat-frame #session-panel{height:auto;max-height:42dvh;position:absolute;z-index:55;width:min(22rem,90vw);box-shadow:0 12px 44px #0003}
+}
+@media(max-width:767px){
+ main:has(#chat-frame #workspace:not([hidden],.sat-preview-only)){padding:.75rem}
+ #chat-frame:has(#workspace:not([hidden],.sat-preview-only)){height:calc(100dvh - 6rem)}
+ #chat-frame #workspace{padding:0}
+ #chat-frame #workspace>small{font-size:.67rem}
+ #chat-frame #workspace #run-form #composer{gap:0;padding:.35rem}
+ #chat-frame #workspace #run-form #prompt{padding-inline:.18rem!important}
+}
+
+#chat-grants:empty{display:none}
+
+#session-panel .session-heading,#session-panel .session-agent{display:flex;align-items:center;gap:.25rem}
+#session-panel .session-heading{padding-inline:.25rem;margin-bottom:.5rem}
+#session-panel .session-heading h2{margin:0;flex:1}
+#session-panel .session-heading label:focus-within{outline:2px solid var(--atelier-primary);outline-offset:2px}
+#session-panel .session-agent>button:first-child{border-radius:.75rem}
+#session-panel .session-agent>button:first-child:hover,#session-panel .new-session:hover{background:var(--atelier-hover-soft)}
+#session-panel .new-session{border-radius:.75rem;font-weight:600;color:var(--atelier-primary-strong)}
+#session-panel section p{font-size:.8125rem;color:var(--atelier-text-muted);padding:.25rem}
+#session-panel .session-heading label{display:inline-flex;align-items:center;justify-content:center;margin:0}
+
+#meeting-dialog { margin:auto; width:min(28rem,calc(100% - 2rem)); max-height:88dvh; overflow:auto; padding:1.5rem; color:var(--atelier-text); background:var(--atelier-surface); border-radius:1.5rem; box-shadow:0 24px 66px #0003 }
+#meeting-dialog::backdrop { background:#090a1566; backdrop-filter:blur(4px) }
+#meeting-dialog form { display:block; padding:0; background:none; border:none }
+#meeting-dialog h2 { margin:0 0 1.2rem; font-size:1.4rem; font-weight:650 }
+#meeting-dialog p { color:var(--atelier-text-muted); margin:.8rem 0; font-size:.875rem }
+#meeting-dialog fieldset { border:none; padding:0; max-height:30dvh; overflow:auto; margin:.5rem 0 1rem }
+#meeting-dialog fieldset label { display:flex; align-items:center; gap:.6rem; padding:.65rem .3rem; cursor:pointer; overflow-wrap:anywhere }
+#meeting-dialog fieldset label:hover { background:var(--atelier-hover-soft) }
+#meeting-dialog input[type=checkbox] { width:1rem; height:1rem; flex:none; accent-color:var(--atelier-primary) }
+#meeting-dialog small { margin-left:auto; max-width:50%; font-size:.75rem; color:var(--atelier-text-muted) }
+#meeting-dialog button[type=submit] { float:right; background:var(--atelier-primary); color:white }
+#meeting-dialog button:disabled { opacity:.5 }
+.chat-file-preview { max-width:min(85%,28rem); margin:.3rem 0 .6rem auto; padding:.65rem .9rem; border-radius:1rem; background:var(--atelier-field-bg); overflow-wrap:anywhere }
+.chat-file-preview summary { cursor:pointer; font-size:.875rem }
+.chat-file-preview img { margin-top:.5rem; border-radius:.75rem; max-width:100%; max-height:18rem; object-fit:contain }
+.chat-file-preview pre { max-height:15rem; overflow:auto; white-space:pre-wrap }
+.meeting-speaker { display:flex; align-items:center; gap:.5rem; font-size:.875rem; margin:.8rem 0 .35rem }
+:root[data-theme="dark"] #session-panel { --atelier-primary-strong:color-mix(in srgb,var(--atelier-primary) 34%,white) }

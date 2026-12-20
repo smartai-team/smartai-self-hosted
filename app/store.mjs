@@ -37,6 +37,11 @@ export function openWorkspace(dir, initialModel = null) {
     if(!db.prepare("PRAGMA table_info("+table+")").all().some(c=>c.name==="modelId"))
       db.exec("ALTER TABLE "+table+" ADD COLUMN modelId TEXT");
   }
+  if (!db.prepare("PRAGMA table_info(runs)").all().some(column=>column.name==="threadId"))
+    db.exec("ALTER TABLE runs ADD COLUMN threadId TEXT");
+  if(!db.prepare("PRAGMA table_info(runs)").all().some(c=>c.name==="chatFiles"))
+    db.exec("ALTER TABLE runs ADD COLUMN chatFiles TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS runs_thread ON runs(threadId)");
   // Seed once, after any legacy schema upgrade. A restart must never change
   // the saved provider, or start an existing unconfigured workspace's jobs.
   db.prepare(`INSERT OR IGNORE INTO settings(singleton,runtime,revision,modelId)
@@ -58,9 +63,11 @@ export function openWorkspace(dir, initialModel = null) {
   function get(id) {
     const row = db
       .prepare(
-        "SELECT runs.id,feature,prompt,runtime,revision,modelId,status,result,error,replacement,operation FROM runs LEFT JOIN restarts ON restarts.original=runs.id WHERE runs.id=?",
+        "SELECT runs.id,threadId,chatFiles,feature,prompt,runtime,revision,modelId,status,result,error,replacement,operation FROM runs LEFT JOIN restarts ON restarts.original=runs.id WHERE runs.id=?",
       )
       .get(id);
+    if(row?.chatFiles)row.chatFiles=JSON.parse(row.chatFiles);
+    if(row&&!row.chatFiles)delete row.chatFiles;
     return row && { ...row, operation: row.operation ? JSON.parse(row.operation) : null };
   }
   function saveMacResult(id, result) {
@@ -70,15 +77,15 @@ export function openWorkspace(dir, initialModel = null) {
     const row = get(id);
     return row?.feature === "chat" && row.prompt === "Mac task result" && row.status === "complete" && row.result === result;
   }
-  function admit(id, feature, prompt, operation = null) {
+  function admit(id, feature, prompt, operation = null, threadId = null, files = null) {
     // A single SQL statement snapshots the selection and creates the run.
     const added = db
       .prepare(
-        `INSERT INTO runs(id,feature,prompt,runtime,revision,status,operation,modelId)
-      SELECT ?,?,?,runtime,revision,'running',?,modelId FROM settings WHERE runtime IS NOT NULL
+        `INSERT INTO runs(id,feature,prompt,runtime,revision,status,operation,modelId,threadId,chatFiles)
+      SELECT ?,?,?,runtime,revision,'running',?,modelId,?,? FROM settings WHERE runtime IS NOT NULL
       ON CONFLICT(id) DO NOTHING`,
       )
-      .run(id, feature, prompt, operation ? JSON.stringify(operation) : null).changes;
+      .run(id, feature, prompt, operation ? JSON.stringify(operation) : null,threadId,files?JSON.stringify(files):null).changes;
     return { added, run: get(id) };
   }
   function admitChild(parentId, feature, prompt, id, operation = null) {
@@ -145,7 +152,7 @@ export function openWorkspace(dir, initialModel = null) {
         original.status !== "running" ||
         original.runtime === runtime ||
         (original.feature === "build" && original.operation?.buildBase) ||
-        ["imagine", "agent"].includes(original.feature)
+        original.chatFiles || ["imagine", "agent","meeting"].includes(original.feature)
       )
         throw Error("RUN_NO_LONGER_ELIGIBLE");
       const { added, run } = admit(
@@ -153,6 +160,7 @@ export function openWorkspace(dir, initialModel = null) {
         original.feature,
         original.prompt,
         original.operation,
+        original.threadId,
       );
       if (!added) throw Error("REQUEST_ID_IN_USE");
       db.prepare("INSERT INTO restarts VALUES (?,?)").run(

@@ -14,6 +14,7 @@ export interface Turn {
   modelId?: string;
   factoryResult?: boolean;
   reviewedWindowJpeg?: string;
+  images?: string[];
   toolkit?: {
     definitions: object[];
     stopAtReview?: boolean;
@@ -74,6 +75,16 @@ export function createRuntimeRouter(
           (message) => ({ type: "message", ...message }),
         )
       : turn.prompt;
+    if(turn.images?.length){
+      if(id!=="lightweight"||turn.reviewedWindowJpeg)throw Error("INVALID_MEDIA");
+      input=[
+        ...(turn.history||[]).map(m=>({type:"message",...m})),
+        {type:"message",role:"user",content:[
+          {type:"input_text",text:turn.prompt},
+          ...turn.images.map(jpeg=>({type:"input_image",image_url:"data:image/jpeg;base64,"+jpeg}))
+        ]}
+      ];
+    }
     if (id === "lightweight" && turn.reviewedWindowJpeg) {
       input = [
         {

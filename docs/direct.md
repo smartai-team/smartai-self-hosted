@@ -36,7 +36,7 @@ In Chat enable **Allow code and project files** for one message. For example, tr
 
 ### Edit a project and preview it in Build
 
-Enable **Allow code and project files** for a single Chat message or new Build. This allows the model to inspect and change saved project files. Changes persist even if a later step fails. Keep sensitive material out of the project. Child runs and AI revisions of a saved preview do not inherit access.
+Main chat can read relevant project files by default. Use **Settings → Advanced → Chat settings** to change read access for this browser. Enable **Allow code and project files** for a single Chat message or new Build. This allows the model to inspect and change saved project files. Changes persist even if a later step fails. Keep sensitive material out of the project. Child runs and AI revisions of a saved preview do not inherit access.
 
 Try “Update the heading in index.html and its style in site.css, verify both files and preview the result.” Build combines one HTML file with up to eight ordered stylesheets and saves a static snapshot. Include a closing head tag for stylesheet insertion. The existing preview sandbox strips scripts and navigation. Editing that snapshot creates a new page version, leaving the project files unchanged.
 
@@ -102,3 +102,20 @@ The 131-entry directory is for discovery. Other entries require an operator-conf
 ## Verification
 
 Run `npm ci --ignore-scripts`, `npm run build`, then `npm test`. With Playwright and Chromium installed run `node qualification/browser-direct.mjs`. The test simulates Claude, runs real Python locally, verifies permission reset and reloads a saved note. Provider and OAuth fixture tests are separate from live account verification.
+
+## Chat and voice
+
+Choose **+** to attach files, reference work, choose an agent or change the workspace model. Paste or drop files into the composer. Remove any preview before sending. Each send accepts five files of up to 8 MiB each. Selectable PDF text (up to 100 pages), DOCX body text and plain text share a 24,000-character limit. Scans need text recognition first. JPEG, PNG and WebP images are resized to a maximum of 1,536 pixels and sent as JPEG. Images require a vision-capable model on Lightweight, including agents with a direct model assignment. Combined encoded image data is limited to 2 million characters. Attachments are incompatible with edit grants and meeting rounds.
+
+Extracted text and converted images are saved with the message in the workspace database and sent to the selected provider. Subsequent turns can include the discussion about a file. Attach the file again to send its contents again.
+
+Chat shows existing conversations grouped by agent. Expand the agent to open a subchat or use the **+** beside Direct Agents to reach someone new. Pin a conversation from its menu. **Meetings** lets you select two to six agents. Each confirmed round sends the discussion to each participant's configured model in order. Each reply can incur charges. Completed contributions remain saved if a later participant fails. Meetings do not grant workspace tools.
+
+Use **New chat** to start a separate thread. The history panel shows the latest message in each thread under its first title. The view includes up to 40 preceding exchanges and chat context includes up to 12 completed exchanges for the same runtime and model. Automatic preferences can be shared between threads for the same main-agent model.
+
+The microphone button uses browser dictation where available. The phone button opens voice chat. Use localhost or HTTPS, allow microphone access and select a provider. Voice calls incur separate provider charges. A ChatGPT plan alone does not configure API voice.
+
+- **OpenAI (GPT)** opens a separate GPT Live audio call with no workspace tools or history. Use an OpenAI API key with model listing and Live permissions.
+- **ElevenLabs** records up to one minute, transcribes it and lets you review the text. Sending uses the selected agent and shares up to 2,000 characters of its reply with ElevenLabs for speech. The key needs voice listing, transcription and speech permissions. Playback uses a fixed voice. Closing the dialog stops playback and recording. An already submitted request can finish and incur charges.
+
+Browser-entered keys stay in the owner server's memory until disconnected or restarted. For persistent setup configure OPENAI_API_KEY or ELEVENLABS_API_KEY on the workspace server. OPENAI_API_KEY also enables other OpenAI API features. The connection check only verifies catalog access. Voice availability depends on provider permissions and credits.
