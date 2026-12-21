@@ -13,6 +13,12 @@ struct SATCloudMacComputer: Identifiable {
             && !app.usePreviewData && app.tenantToken != nil
     }
 
+    func authorize() async throws {
+        guard isCurrent, let api = app.makeTenantAPI(), !(try await api.archivedStatus(of: chat)), isCurrent else {
+            throw CancellationError()
+        }
+    }
+
     func taskProposal(task: String, target: String, elements: [MacTaskElement], completed: [String]) async throws -> MacComputerPlan {
         do { return try await plan(task: task, target: target, elements: elements, completed: completed) }
         catch let error as APIError where error.statusCode == 404 {

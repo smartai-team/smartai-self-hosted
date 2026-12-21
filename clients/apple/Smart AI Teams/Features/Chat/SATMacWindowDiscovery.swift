@@ -105,7 +105,7 @@ import Foundation
         }
     }
 
-    static func discover(task: String, bridge: SATDesktopBridge, planner: MacTaskPlanner,
+    static func discover(task: String, bridge: SATDesktopBridge,
                          current: @escaping @MainActor () -> Bool) async throws -> Match {
         func check() throws {
             guard current(), !Task.isCancelled else { throw CancellationError() }
@@ -131,22 +131,7 @@ import Foundation
             }
             throw MacComputerError(name + " has no visible window for this task.")
         case .consult:
-            let apps = Set(rows.map(\.app)).sorted()
-            guard !apps.isEmpty, apps.count <= 120 else { return .choose(rows) }
-            let choices = apps.enumerated().map { MacTaskElement(id: $0.offset, role: "open application", label: $0.element, press: true, write: false) }
-            let instruction = "Identify the open application for this task. Choose press on an app only if the task indicates it. If unclear or unavailable, choose done. Task: " + task
-            guard instruction.utf16.count <= 1500 else { return .choose(rows) }
-            do {
-                let plan = try await planner(instruction, "Choose app for Mac task", choices, [])
-                try check()
-                guard plan.action.kind == "press", let i = plan.action.target, apps.indices.contains(i) else { return .choose(rows) }
-                try await plan.approve()
-                try check()
-                let fresh = try await inventory(bridge: bridge)
-                try check()
-                return within(fresh.filter { $0.app == apps[i] }, task: task)
-            } catch is CancellationError { throw CancellationError() }
-            catch { try check(); return .choose(rows) }
+            return .choose(rows)
         case let result: return result
         }
     }

@@ -24,6 +24,10 @@ struct SATMacComputerView: View {
     let taskPlanner: MacTaskPlanner
     let visualTaskPlanner: MacVisualPlanner?
     let plannerDescription: String
+    @StateObject private var speech = MacVoiceCommand()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var onDevice: Bool
+    let authorize: @MainActor () async throws -> Void
     @StateObject private var run = MacTaskRun()
     @State private var finding: Task<Void, Never>?
     @State private var needsChoice = false
@@ -47,6 +51,8 @@ struct SATMacComputerView: View {
     @State private var status = ""
 
     init(task: String, destination: String, shareDescription: String, recoveryKey: String? = nil,
+         localByDefault: Bool = false,
+         authorize: @escaping @MainActor () async throws -> Void,
          taskPlanner: @escaping MacTaskPlanner = MacTaskPlanning.local,
          visualTaskPlanner: MacVisualPlanner? = nil,
          plannerDescription: String = "Window text is processed on this Mac using Apple Intelligence.",
@@ -54,6 +60,8 @@ struct SATMacComputerView: View {
          propose: @escaping @MainActor (Data, String, String) async throws -> MacComputerPlan,
          onResult: @escaping @MainActor (String) -> Void) {
         _task = State(initialValue: task)
+        _onDevice = State(initialValue: localByDefault)
+        self.authorize = authorize
         self.visualTaskPlanner = visualTaskPlanner
         self.taskPlanner = taskPlanner
         self.plannerDescription = plannerDescription
@@ -69,56 +77,66 @@ struct SATMacComputerView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TextField("What should the agent do?", text: $task, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                    Text("Smart AI Teams finds the app and window for your task. If needed, the planner sees open app names to help choose. " + plannerDescription)
-                        .font(.callout)
-                    Button("Run on this Mac") { start() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(bridge == nil || task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    if needsChoice {
-                        Text("Which window should the agent use?")
-                        ForEach(windows) { window in
-                            Button(label(window)) { start(using: window) }
-                        }
-                    }
-                    DisclosureGroup("Window options") {
-                        Button("List windows", action: list)
-                        if !windows.isEmpty {
-                            Picker("Single-click preview", selection: Binding(get: { selected }, set: { value in
-                                reset()
-                                selected = value
-                            })) {
-                                Text("Select a window").tag(nil as UInt32?)
-                                ForEach(windows) { w in Text(label(w)).tag(Optional(w.id)) }
+                    if !busy && !run.active { voiceControls }
+                    Group {
+                        TextField("What should the agent do?", text: $task, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                        Toggle("Plan on this Mac", isOn: $onDevice)
+                        Text(onDevice
+                             ? "Apple Intelligence works with window text on this Mac. Only an action summary goes to your workspace."
+                             : plannerDescription)
+                            .font(.callout)
+                        Text("Try “scroll down”, “scroll up” or “click label Next”. Choose a window, then review any click. These commands use no model.")
+                            .font(.callout)
+                        Button("Choose window") { start() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(bridge == nil || task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        if needsChoice {
+                            Text(onDevice || MacQuickCommand.needsWindow(task)
+                                 ? "Choose a window to start. Scrolling and toolbar navigation can run automatically."
+                                 : "Choose a window to start and share its text, including any selected email, with your workspace AI. Scrolling and toolbar navigation can run automatically.")
+                            ForEach(windows) { window in
+                                Button(label(window)) { start(using: window) }
                             }
-                            if selected != nil { Button("Preview locally", action: preview) }
                         }
-                    }
-                    if let jpeg, let image = UIImage(data: jpeg) {
-                        Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                            .overlay {
-                                if let action = plan?.action, let x = action.x, let y = action.y {
-                                    GeometryReader { g in
-                                        Circle().stroke(.white, lineWidth: 6).overlay(Circle().stroke(.red, lineWidth: 3))
-                                            .frame(width: 18, height: 18)
-                                            .position(x: CGFloat(x) * g.size.width / 1000, y: CGFloat(y) * g.size.height / 1000)
+                        DisclosureGroup("Window options") {
+                            Button("List windows", action: list)
+                            if !windows.isEmpty {
+                                Picker("Single-click preview", selection: Binding(get: { selected }, set: { value in
+                                    reset()
+                                    selected = value
+                                })) {
+                                    Text("Select a window").tag(nil as UInt32?)
+                                    ForEach(windows) { w in Text(label(w)).tag(Optional(w.id)) }
+                                }
+                                if selected != nil { Button("Preview locally", action: preview) }
+                            }
+                        }
+                        if let jpeg, let image = UIImage(data: jpeg) {
+                            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+                                .overlay {
+                                    if let action = plan?.action, let x = action.x, let y = action.y {
+                                        GeometryReader { g in
+                                            Circle().stroke(.white, lineWidth: 6).overlay(Circle().stroke(.red, lineWidth: 3))
+                                                .frame(width: 18, height: 18)
+                                                .position(x: CGFloat(x) * g.size.width / 1000, y: CGFloat(y) * g.size.height / 1000)
+                                        }
                                     }
                                 }
-                            }
-                        if plan == nil {
-                            Text(shareDescription).font(.callout)
-                            Button("Share preview with \(destination)") { Task { await share() } }
-                                .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        } else {
-                            HStack {
-                                Button("Approve marked click") { Task { await apply() } }
-                                Button("Discard") { reset(); status = "Proposal discarded." }
+                            if onDevice { Text("Local preview").font(.caption) } else if plan == nil {
+                                Text(shareDescription).font(.callout)
+                                Button("Share preview with \(destination)") { Task { await share() } }
+                                    .disabled(task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            } else {
+                                HStack {
+                                    Button("Approve marked click") { Task { await apply() } }
+                                    Button("Discard") { reset(); status = "Proposal discarded." }
+                                }
                             }
                         }
                     }
+                    .disabled(busy || run.active || speech.listening)
                 }
-                .disabled(busy || run.active)
                 if !run.status.isEmpty { Text(run.status).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6) }
                 if let r = run.review, let image = UIImage(data: r.image) {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: .fit).overlay {
@@ -129,7 +147,19 @@ struct SATMacComputerView: View {
                     }
                     Button("Approve click on “" + r.label + "”") { run.approve() }
                 }
-                if run.active { Button("Stop task", role: .destructive) { run.stop() } }
+                if let data = run.pendingImage, let image = UIImage(data: data) {
+                    Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+                    Button("Share this image with workspace AI") { run.approve() }
+                }
+                if let response = run.plannerResponse {
+                    Text("Planner response").font(.headline)
+                    Text(verbatim: response).textSelection(.enabled)
+                }
+                if let text = run.pendingText {
+                    Text("Review before writing").font(.headline)
+                    Text(verbatim: text).textSelection(.enabled)
+                    Button("Approve draft") { run.approve() }
+                }
                 if let permission = SATMacPermission.blocking(status) ?? SATMacPermission.blocking(run.status), !run.active, !busy {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(permission.explanation)
@@ -153,7 +183,17 @@ struct SATMacComputerView: View {
             }
             .padding()
             .navigationTitle("Use this Mac")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { clearRecovery(); run.stop(); reset(); dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { speech.cancel(); clearRecovery(); run.stop(); reset(); dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    if run.active {
+                        Button("Stop task", role: .destructive) { run.stop() }
+                            .keyboardShortcut(.escape, modifiers: [])
+                    }
+                }
+            }
         }
         .task {
             guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("DesktopKit.bundle"),
@@ -167,7 +207,42 @@ struct SATMacComputerView: View {
             }
         }
         .onChange(of: task) { _, _ in reset(); needsChoice = false; windows = []; selected = nil; status = "" }
-        .onDisappear { run.stop(); reset() }
+        .onChange(of: onDevice) { _, _ in reset(); needsChoice = false; status = "" }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active && speech.listening { speech.cancel() }
+        }
+        .onDisappear { speech.cancel(); run.stop(); reset() }
+    }
+
+    @ViewBuilder private var voiceControls: some View {
+        if speech.listening {
+            Label(speech.notice, systemImage: "waveform")
+            Text(verbatim: speech.transcript)
+            HStack {
+                Button("Use transcript") { speech.finish() }.disabled(speech.transcript.isEmpty)
+                Button("Cancel dictation", role: .cancel) { speech.cancel() }
+                    .keyboardShortcut(.escape, modifiers: [])
+            }
+        } else {
+            Button("Dictate task", systemImage: "mic") {
+                let previous = task
+                reset()
+                speech.begin(current: { isCurrent() }) { text in
+                    guard isCurrent(), !run.active, !busy, previous == task else { return }
+                    task = previous.isEmpty ? text : previous + " " + text
+                }
+            }
+            if !speech.notice.isEmpty { Text(speech.notice).font(.caption) }
+        }
+    }
+
+    private var planner: MacTaskPlanner {
+        if !onDevice { return taskPlanner }
+        return { task, app, elements, completed in
+            guard isCurrent() else { throw CancellationError() }
+            let local = try await MacTaskPlanning.local(task: task, app: app, elements: elements, completed: completed)
+            return MacComputerPlan(action: local.action, approve: authorize)
+        }
     }
 
     private func clearRecovery() {
@@ -175,6 +250,7 @@ struct SATMacComputerView: View {
     }
 
     private func reset() {
+        run.clearFeedback()
         bridge?.invalidate()
         finding?.cancel()
         finding = nil
@@ -190,7 +266,7 @@ struct SATMacComputerView: View {
     }
 
     private func start(using choice: MacTaskWindow? = nil) {
-        guard let bridge, isCurrent(), !run.active else { return }
+        guard let bridge, isCurrent(), !run.active, !speech.listening else { return }
         clearRecovery()
         reset()
         let generation = version
@@ -201,6 +277,8 @@ struct SATMacComputerView: View {
         finding = Task { @MainActor in
             defer { if generation == version { busy = false; finding = nil } }
             do {
+                try await authorize()
+                guard valid() else { return }
                 let match: MacWindowDiscovery.Match
                 if let choice {
                     let fresh = try await MacWindowDiscovery.inventory(bridge: bridge)
@@ -208,18 +286,26 @@ struct SATMacComputerView: View {
                     guard let live = fresh.first(where: { $0.id == choice.id && $0.pid == choice.pid && $0.title == choice.title })
                     else { throw MacComputerError("That window changed. Run the task again to find it.") }
                     match = .ready(live)
+                } else if MacQuickCommand.needsWindow(task) {
+                    match = .choose(try await MacWindowDiscovery.inventory(bridge: bridge))
                 } else {
-                    match = try await MacWindowDiscovery.discover(task: task, bridge: bridge, planner: taskPlanner, current: valid)
+                    match = try await MacWindowDiscovery.discover(task: task, bridge: bridge, current: valid)
                 }
                 guard valid() else { return }
                 switch match {
                 case .ready(let window):
                     windows = [window]
+                    guard choice != nil else {
+                        selected = nil
+                        needsChoice = true
+                        status = ""
+                        return
+                    }
                     selected = window.id
                     status = "Using " + label(window) + "."
                     let draft = window.mail && ["reply", "respond", "response"].contains { task.localizedCaseInsensitiveContains($0) }
                     run.start(window: window, task: task, draft: draft, bridge: bridge,
-                              current: isCurrent, planner: taskPlanner, visual: visualTaskPlanner, result: onResult)
+                              current: isCurrent, planner: planner, visual: onDevice ? nil : visualTaskPlanner, authorize: authorize, result: onResult)
                 case .choose(let options):
                     windows = options
                     selected = nil
@@ -269,10 +355,16 @@ struct SATMacComputerView: View {
         busy = true
         defer { if generation == version { busy = false } }
         do {
+            try await authorize()
+            guard generation == version, isCurrent(), !onDevice else { return }
             let proposal = try await propose(jpeg, task, w.app)
             guard generation == version, isCurrent() else { return }
             let action = proposal.action
-            if action.kind == "done" { status = action.message ?? "Finished."; reset(); return }
+            if action.kind == "done" {
+                status = "No click performed. Planner response: " + (action.message ?? "No action suggested.")
+                reset()
+                return
+            }
             guard action.kind == "click", let x = action.x, let y = action.y, (0..<1000).contains(x), (0..<1000).contains(y) else {
                 throw MacComputerError("The agent returned an invalid click. Review another preview to retry.")
             }

@@ -1117,12 +1117,13 @@ struct TenantAPI {
         return response.action
     }
 
-    func appendDesktopResult(sessionId: String, text: String) async throws {
+    func appendDesktopResult(sessionId: String, text: String, entryId: String = "desktop-" + UUID().uuidString) async throws {
         struct Body: Encodable { let role = "assistant"; let text: String; let entryId: String }
         let response: SATAppendVoiceMessageResponse = try await client.request(
             "/api/chat/sessions/\(SATPathEncoding.encodePathComponent(sessionId))/messages/append",
-            method: "POST", body: Body(text: text, entryId: "desktop-" + UUID().uuidString))
-        guard response.message != nil else { throw APIError.decode }
+            method: "POST", body: Body(text: text, entryId: entryId))
+        guard response.ok == true, let message = response.message,
+              message.id == entryId, message.sessionId == sessionId, message.role == "assistant", message.text == text else { throw APIError.decode }
     }
     #endif
 

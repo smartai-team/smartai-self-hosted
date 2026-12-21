@@ -456,19 +456,26 @@ struct ChatThreadView: View {
         .animation(SATMotion.springSnappy(reduceMotion: reduceMotion), value: showCopiedToast)
         .animation(SATMotion.springSnappy(reduceMotion: reduceMotion), value: planCelebrationSummary)
         #if targetEnvironment(macCatalyst)
-        .sheet(item: $desktopContext, onDismiss: { Task { await loadHistory() } }) { context in
-            SATMacComputerView(task: composer.text.isEmpty ? (messages.last { $0.role == .user }?.text ?? "") : composer.text, destination: "workspace AI",
+        .sheet(item: $desktopContext) { context in
+            SATMacComputerView(task: composer.text, destination: "workspace AI",
                 shareDescription: "Sharing sends this window image to the workspace planner for one proposal.",
                 recoveryKey: [appSession.cpUser?.email ?? "", appSession.tenantBaseURL?.absoluteString ?? "", context.chat.id].joined(separator: "|"),
+                localByDefault: true, authorize: context.authorize,
                 taskPlanner: context.taskProposal, visualTaskPlanner: context.proposal,
-                plannerDescription: "Your workspace AI receives the relevant text and can request this window image. Only the result is added to chat.",
+                plannerDescription: "Requires a workspace with Mac planning enabled. Your workspace AI may receive app names, window text and the selected window image.",
                 isCurrent: { context.isCurrent && currentSession?.id == context.chat.id },
                 propose: context.proposal) { result in
                     Task {
                         do {
-                            guard context.isCurrent, let api = appSession.makeTenantAPI() else { throw CancellationError() }
+                            try await context.authorize()
+                            guard context.isCurrent, currentSession?.id == context.chat.id, let api = appSession.makeTenantAPI() else { throw CancellationError() }
                             try await api.appendDesktopResult(sessionId: context.chat.id, text: result)
-                        } catch { turnNotice = result + " The workspace could not save the confirmation." }
+                            guard context.isCurrent, currentSession?.id == context.chat.id else { return }
+                            await loadHistory()
+                        } catch {
+                            guard context.isCurrent, currentSession?.id == context.chat.id else { return }
+                            turnNotice = "The workspace could not confirm the Mac action summary."
+                        }
                     }
                 }
         }
