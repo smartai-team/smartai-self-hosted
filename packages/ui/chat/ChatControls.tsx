@@ -1,3 +1,6 @@
+import { ChatHeader, type ChatContext } from "./ChatHeader";
+import { starterSkills } from "../skills/StarterSkills";
+import { ChatModelMenu, preference } from "./ChatModelMenu";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -21,6 +24,7 @@ import { Voice } from "./Voice";
 
 type Model = { id: string; label?: string; configured: boolean };
 type Bridge = {
+  context: () => ChatContext;
   settings: () => {
     runtime: string;
     revision: number;
@@ -48,6 +52,7 @@ type Item = {
   kind: string;
   body?: string;
   skill?: string;
+  meta?: string;
   agent?: string;
 };
 type Section = (typeof sections)[number]["section"];
@@ -59,13 +64,14 @@ function report(text: string) {
 }
 function insert(value: string) {
   const field = prompt();
-  if (field.readOnly || field.value.length + value.length > field.maxLength) {
+  if (field.readOnly || field.value.length - (field.selectionEnd - field.selectionStart) + value.length > field.maxLength) {
     report("This message is too long. Shorten it or choose a smaller file.");
-    return;
+    return false;
   }
   field.setRangeText(value, field.selectionStart, field.selectionEnd, "end");
   field.dispatchEvent(new Event("input"));
   field.focus();
+  return true;
 }
 function Controls({
   bridge,
@@ -128,7 +134,7 @@ function Controls({
           document.querySelectorAll<HTMLElement>(
             "#chat-plus " +
               (section ? ".plus-sub" : ".plus-root") +
-              " :is(button,a,input)",
+              " :is(button:enabled,a,input)",
           ),
         );
         if (nodes.length) {
@@ -230,7 +236,7 @@ function Controls({
       report("Dictation is unavailable in this browser.");
     }
   }
-  const rows =
+  const rows: Item[] =
     section === "agents"
       ? Array.from(picker.options)
           .filter((o) => !o.disabled)
@@ -240,16 +246,15 @@ function Controls({
             kind: "agent",
             agent: o.dataset.agent || "main",
           }))
-      : section === "model"
-        ? state.direct.models
-            .filter(
-              (m) =>
-                m.configured && (state.plan || state.runtime === "lightweight"),
-            )
-            .map((m) => ({ id: m.id, name: m.label || m.id, kind: "model" }))
-        : options;
-  const filtered: Item[] = rows.filter((r) =>
-    r.name.toLowerCase().includes(query.trim().toLowerCase()),
+      : options;
+  const starters: Item[] = section === "skills"
+    ? starterSkills.map(({ token, meta }) => ({
+        id: "starter:" + token, name: token, kind: "starter", skill: token, meta,
+      }))
+    : [];
+  const custom = rows.filter(row => row.kind !== "skill" || !starters.some(item => item.skill === row.skill));
+  const filtered = [...starters, ...custom].filter((r) =>
+    [r.name, r.skill, r.meta].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );
   async function choose(row: Item) {
     close();
@@ -273,6 +278,13 @@ function Controls({
       } catch {
         report("Could not update the model. Refresh settings and try again.");
       }
+    } else if (row.kind === "starter") {
+      const field = prompt();
+      const prefix = /\S$/.test(field.value.slice(0, field.selectionStart)) ? " " : "";
+      if (!insert(prefix + "/" + row.skill + " ")) return;
+      if (row.skill === "create-task")
+        report(picker.value || bridge.meeting() ? "This chat can draft a task. Use Tasks to save it." :
+          "To save a task, enable edits in Chat settings and confirm when sending. Otherwise you’ll get a draft.");
     } else if (row.kind === "skill") insert("/" + row.skill + " ");
     else if (row.kind === "connector") insert("@" + row.name + " ");
     else
@@ -289,6 +301,10 @@ function Controls({
       {createPortal(
         <AgentAvatar agentId={current?.dataset.agent || "main"} size="lg" />,
         identity,
+      )}
+      {createPortal(
+        <ChatHeader context={bridge.context()} meeting={bridge.meeting()} api={bridge.api} settings={settings} />,
+        el("chat-toolbar"),
       )}
       <Attachments file={file} draft={draft} ready={ready} />
       <button
@@ -410,22 +426,15 @@ function Controls({
                   Manage skills
                 </a>
               )}
-              {section === "model" && (
-                <a
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={ROW_CLASS}
-                  href="/settings"
-                >
-                  Manage models
-                </a>
-              )}
               {section === "projects" && (
                 <button type="button" className={ROW_CLASS} onClick={settings}>
                   Chat settings
                 </button>
               )}
-              {problem || loading || !filtered.length ? (
+              {section === "skills" && problem && filtered.length > 0 && <p role="status" className="p-2 text-xs">Custom skills are unavailable.</p>}
+              {section === "model" ? (
+                <ChatModelMenu state={state} agent={current} meeting={!!bridge.meeting()} query={query} choose={choose} />
+              ) : (problem && section !== "skills") || (loading && section !== "skills") || !filtered.length ? (
                 <EmptyMenuMessage>
                   {problem ||
                     (loading
@@ -444,9 +453,13 @@ function Controls({
                     onClick={() => void choose(row)}
                   >
                     {row.agent && <AgentAvatar agentId={row.agent} size="sm" />}
-                    <span className="flex-1 truncate">{row.name}</span>
-                    {((row.kind === "agent" && picker.value === row.id) ||
-                      (row.kind === "model" && state.modelId === row.id)) &&
+                    {row.meta ? (
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{row.name}</span>
+                        <span className="block truncate text-xs font-medium text-[color:var(--atelier-text-muted)]">{row.meta}</span>
+                      </span>
+                    ) : <span className="flex-1 truncate">{row.name}</span>}
+                    {(row.kind === "agent" && picker.value === row.id) &&
                       "✓"}
                   </button>
                 ))
@@ -527,15 +540,9 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
   composer.before(grants, slot("chat-attachments"));
   grants.onclick = () =>
     (el("chat-preferences") as HTMLDialogElement).showModal();
-  const settings = document.createElement("button");
-  settings.type = "button";
-  settings.className = "round-control";
-  settings.ariaLabel = "Chat settings";
-  settings.title = "Chat settings";
-  settings.textContent = "•••";
-  settings.onclick = () =>
-    (el("chat-preferences") as HTMLDialogElement).showModal();
-  heading.after(settings);
+  const toolbar = slot("chat-toolbar");
+  toolbar.className = "flex shrink-0 items-center gap-2";
+  heading.after(toolbar);
   const scroll = slot("chat-thread");
   el("chat-intro").before(scroll);
   scroll.append(el("chat-intro"), el("detail"));
@@ -581,6 +588,8 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
   field.addEventListener("input", sync);
   return {
     sync,
+    thinking: () => bridge && !bridge.meeting()
+      ? preference(bridge.settings(),agents().selectedOptions[0]).level : undefined,
     attachments,
     attachmentsBusy,
     clearAttachments,

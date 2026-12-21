@@ -192,3 +192,14 @@ test("ChatGPT accepts only the configured loopback port behind a Docker mapping"
   assert.equal(result.status, 200);
   assert.equal(new URL(JSON.parse(result.body).url).searchParams.get("redirect_uri"), "http://"+host+"/auth/callback");
 });
+
+test("plan catalog keeps only supported efforts and the selected one reaches Responses", async t => {
+  const s=fixture(t);
+  s.levels=[{effort:"low",description:"unused"},{effort:"high"}];
+  await (await s.start()).finish();
+  const plan=s.create();
+  assert.deepEqual(plan.models()[0].efforts,["low","high"]);
+  const router=createRuntimeRouter({},()=>assert.fail(),undefined,plan);
+  await router.run("lightweight",{modelId:"chatgpt/eligible",prompt:"hello",session:"qa",agent:"main",effort:"high"});
+  assert.deepEqual(s.reasoning,{effort:"high"});
+});

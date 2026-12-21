@@ -254,3 +254,37 @@ main:has(#chat-frame #workspace:not([hidden],.sat-preview-only)){padding:1rem;mi
 .chat-file-preview pre { max-height:15rem; overflow:auto; white-space:pre-wrap }
 .meeting-speaker { display:flex; align-items:center; gap:.5rem; font-size:.875rem; margin:.8rem 0 .35rem }
 :root[data-theme="dark"] #session-panel { --atelier-primary-strong:color-mix(in srgb,var(--atelier-primary) 34%,white) }
+
+#chat-frame .chat-thinking{padding:.4rem .5rem .65rem;font-size:.75rem;color:var(--atelier-text-muted)}
+#chat-frame .chat-thinking strong{display:block;margin-bottom:.4rem}
+#chat-frame .chat-thinking button{font-size:.75rem;font-weight:600;line-height:1.5;padding:.35rem .45rem;border-radius:.5rem}
+#chat-frame .chat-thinking button:disabled{opacity:.5}
+#chat-frame .chat-thinking p{margin:.5rem 0 0}
+#chat-frame .chat-provider{border-top:1px solid var(--atelier-border)}
+#chat-frame .chat-provider>button{font-size:.75rem;letter-spacing:.03em;font-weight:700;color:var(--atelier-text-muted)}
+#chat-frame .chat-models{margin:0 0 .4rem .8rem;border-left:1px solid var(--atelier-border);padding-left:.25rem}
+#chat-frame .chat-thinking button:enabled:hover{background:var(--atelier-hover-soft)}
+#chat-frame .chat-thinking button[aria-pressed=true],#chat-frame .chat-models button[aria-checked=true]{background:var(--atelier-primary-soft);color:var(--atelier-primary-strong)}
+#chat-frame .chat-provider>button[aria-expanded=true]{background:transparent;color:var(--atelier-text)}
+:root[data-theme="dark"] #chat-frame .composer-popups{--atelier-primary-strong:color-mix(in srgb,var(--atelier-primary) 34%,white)}
+
+/* Reserve the toolbar width before truncating long agent or meeting names. */
+#chat-frame #workspace>.heading{flex-wrap:nowrap}
+#chat-frame #workspace :is(#chat-identity,#agent-target){flex:none}
+#chat-frame #workspace #mode-info:empty{display:none}
+#chat-toolbar button{display:grid;place-items:center;width:2.25rem;height:2.25rem;flex:none;padding:.5rem;color:var(--atelier-text-muted)}
+#chat-toolbar button:is([aria-pressed=true],:hover):enabled{background:var(--atelier-surface-muted);color:var(--atelier-text)}
+#chat-toolbar button:focus-visible,.chat-context-dialog :is(button,a):focus-visible{outline:2px solid var(--atelier-primary)}
+#chat-frame:has(#chat-history:not([hidden])):has(>.chat-plan-panel){grid-template-columns:minmax(12rem,23%) minmax(0,1fr) minmax(16rem,28%);gap:1rem}
+#chat-frame>.chat-plan-panel{height:100%;grid-column:3;grid-row:1}
+.chat-context-dialog{padding:0;margin:auto;width:min(29rem,calc(100% - 2rem));max-height:85dvh;overflow:auto;background:var(--atelier-surface);color:var(--atelier-text);border:1px solid var(--atelier-border);border-radius:22px}
+.chat-context-dialog::backdrop{background:#20223299}
+.chat-context-dialog dt{font-size:.8rem;color:var(--atelier-text-muted)}
+.chat-context-dialog dd{margin:0 0 .875rem;overflow-wrap:anywhere}
+.chat-context-actions{display:flex;gap:.875rem;align-items:center;flex-wrap:wrap;margin-top:1.25rem;font-weight:600;color:var(--atelier-primary-strong)}
+.chat-context-actions :is(button,a){cursor:pointer;font-size:.875rem}
+.chat-context-actions :is(button,a):hover{text-decoration:underline}
+@media(max-width:600px){
+ #chat-frame #workspace :is(.workspace-mode,#chat-toolbar){gap:.25rem}
+ #chat-frame #workspace>.heading{gap:.25rem}
+}

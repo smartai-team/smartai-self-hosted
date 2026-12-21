@@ -1,3 +1,4 @@
+import {resolveThinking} from "../dist/runtime/thinking.js";
 import {admission as mediaAdmission} from "./chat-media.mjs";
 import {admitMeeting} from "./meetings.mjs";
 import {voiceService} from "./voice.mjs";
@@ -130,7 +131,12 @@ export function startWorkspace(env = process.env) {
       label,
       configured: router.configured(id),
     }));
-  function launch(run, allowActions = false, projectAccess=false,consent) {
+  function chatEffort(body, def) {
+    const model = def?.agentModel || workspace.settings().modelId;
+    const entry = directModels().models.find(item => item.id === model);
+    return resolveThinking(body.thinking, model, entry?.efforts);
+  }
+  function launch(run, allowActions = false, projectAccess=false,consent,effort) {
     const recall=memory.prepare(run,consent);
     const startChild =
       allowActions && run.feature === "chat"
@@ -170,7 +176,7 @@ export function startWorkspace(env = process.env) {
       controller.signal,
       startChild,
       computers,
-      {recall,project:projectAccess,packages:env.SAT_MODULE_LIBRARY,apiAgents,extraAgents,available},
+      {recall,effort,project:projectAccess,packages:env.SAT_MODULE_LIBRARY,apiAgents,extraAgents,available},
     )
       .then(({ text, image }) => {
         const saved=workspace.db
@@ -635,12 +641,14 @@ export function startWorkspace(env = process.env) {
             return reply(409,{error:"SETTINGS_CHANGED"});
           const media=mediaAdmission(body,workspace.settings(),def);
           if(media.error)return reply(409,{error:media.error});
+          const effort=def.kind==="delegation"?chatEffort(body,def):undefined;
+          if(effort===false)return reply(400,{error:"THINKING_UNAVAILABLE"});
           const thread=def.kind==="delegation"?chats.thread(body.id,body.chatParent,def):null;
           if(thread===false)return reply(409,{error:"CHAT_CHANGED"});
           if(thread && chats.running(thread))return reply(409,{error:"CHAT_IN_PROGRESS"});
           const { run } = workspace.admit(body.id, def.kind, body.brief, def,thread,media.files);
           if (!run) return reply(409, { error: "SELECT_RUNTIME_FIRST" });
-          launch(run);
+          launch(run,false,false,undefined,effort);
           return reply(202, run);
         } catch (e) {
           if (e.name === "ZodError") return reply(400, { error: "INVALID_DEFINITION" });
@@ -811,6 +819,8 @@ export function startWorkspace(env = process.env) {
       }
       const media=mediaAdmission(body,workspace.settings());
       if(media.error)return reply(409,{error:media.error});
+      const effort=body.feature==="chat"?chatEffort(body):undefined;
+      if(effort===false)return reply(400,{error:"THINKING_UNAVAILABLE"});
       const thread=body.feature==="chat"?chats.thread(body.id,body.chatParent):null;
       if(thread===false)return reply(409,{error:"CHAT_CHANGED"});
       const { added, run } = workspace.admit(body.id, body.feature, prompt, edit,thread,media.files);
@@ -821,7 +831,7 @@ export function startWorkspace(env = process.env) {
       if (added) {
         const access = ["chat","build"].includes(body.feature) && !edit && body.allowProject===true
           ? true : body.feature==="chat" && body.projectContext===true ? "read" : false;
-        launch(run, body.allowActions === true, access, body.memory);
+        launch(run, body.allowActions === true, access, body.memory, effort);
       }
       return reply(added ? 202 : 200, run);
     } catch {

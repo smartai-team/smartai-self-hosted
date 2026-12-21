@@ -1,3 +1,4 @@
+import {planEfforts} from "../dist/runtime/thinking.js";
 // Opt-in, single-owner loopback installation. Secrets never enter workspace
 // settings, provider API key fields, cookies or the model list.
 import {createCipheriv, createDecipheriv, createHash, createPublicKey, randomBytes, randomUUID, verify} from "node:crypto";
@@ -142,7 +143,7 @@ export function chatGPT(db, secret, send=fetch) {
         const response=await checked(send,resource+"/models",{headers:{Authorization:"Bearer "+tokens.access}});
         const {models}=await response.json();
         const catalog=models.filter(m=>m.visibility==="list" && typeof m.slug==="string" && /^[a-zA-Z0-9._-]{1,110}$/.test(m.slug))
-          .map(m=>({id:"chatgpt/"+m.slug,label:m.display_name||m.slug,configured:true}));
+          .map(m=>({id:"chatgpt/"+m.slug,label:m.display_name||m.slug,configured:true,...planEfforts(m.supported_reasoning_levels)}));
         check(catalog.length);
         const first=!account.client;
         save({host:account.host,client,sub,nonce:p.nonce,tokens,catalog});

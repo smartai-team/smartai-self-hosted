@@ -12,7 +12,7 @@ export function Skills() {
     return () => window.removeEventListener("sat:skills", receive);
   }, []);
   return <section className="atelier-theme space-y-4">
-    <PageTitleWithInfo title="Skills" info="Search and manage the skills linked to your workspace. Each skill uses a SKILL.md in your workspace/skills directory."/>
+    <PageTitleWithInfo title="Skills" info="Use built-in chat skills or link custom skills from your workspace/skills directory."/>
     {skills ? <SkillCollection installedCards={skills}
       onCreateSkill={() => window.dispatchEvent(new Event("sat:new-skill"))}
       renderInstalledCard={row => <article key={row.id} className="min-w-0">

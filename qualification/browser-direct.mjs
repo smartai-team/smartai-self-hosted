@@ -103,6 +103,7 @@ try {
   await page.check('input[value="lightweight"]');
   await page.selectOption("#direct-model", "anthropic/claude-sonnet-5-5");
   await page.click("#save");
+  await page.getByRole("button",{name:"Open chat context details"}).click();
   await page.click("[aria-label=\"Chat settings\"]");
   await page.check("#allow-project");
   await page.click("#close-preferences");
@@ -114,6 +115,7 @@ try {
   await page.fill("#prompt", "Can you run code?");
   await page.click("#submit");
   await page.getByText("Permission cleared", { exact: true }).waitFor();
+  await page.getByRole("button",{name:"Open chat context details"}).click();
   await page.click("[aria-label=\"Chat settings\"]");
   await page.click("#project-browser summary");
   await page.fill("#file-path", "memory/check.md");
@@ -121,6 +123,7 @@ try {
   await page.click("#file-save");
   await page.locator("#file-status").getByText("Saved").waitFor();
   await page.reload();
+  await page.getByRole("button",{name:"Open chat context details"}).click();
   await page.click("[aria-label=\"Chat settings\"]");
   await page.click("#project-browser summary");
   await page.selectOption("#file-select", "memory/check.md");

@@ -4,6 +4,7 @@ import { showBuild } from "./build.js";
 const $ = (id) => document.getElementById(id);
 const memory=setupMemory(api);
 let state,meeting,meetingRequest;
+const thinking=()=>window.satChat?.thinking?.();
 const attachments=()=>window.satChat?.attachments?.()||[];
 const hasDraft=()=>Boolean($("prompt").value.trim()||attachments().length||window.satChat?.attachmentsBusy?.());
 function participants(){
@@ -478,6 +479,7 @@ function voiceDestination(){
 }
 async function show(id) {
   const version = ++displayRequest;
+  if (route === "chat") window.satChat?.sync();
   showHistoryPanel();
   clearTimeout(monitoring);
   const run = await api("/api/runs/" + id+(route==="chat"?"?thread=1":""));
@@ -486,6 +488,7 @@ async function show(id) {
     if((meeting||run.feature==="meeting")&&hasDraft()){
       if(attachments().length||window.satChat?.attachmentsBusy?.()||!await window.satConfirm("Move your draft to this conversation?")){
         history.replaceState(null,"",displayed?"/chat?run="+displayed.id:"/chat");
+        window.satChat?.sync();
         $("status").textContent="Finish your current draft before changing meetings.";
         showHistoryPanel();return;
       }
@@ -502,6 +505,7 @@ async function show(id) {
   }
   clearSpeakers();
   displayed=run;
+  if (route === "chat") window.satChat?.sync();
   const box = $("detail");
   box.replaceChildren();
   const conversation = ["chat","delegation","meeting"].includes(run.feature);
@@ -695,14 +699,28 @@ if (route==="chat") {
   $("workspace").append($("workspace").querySelector(":scope > small"));
   window.satChat?.bind({
     api,settings:()=>state,meeting:()=>meeting?.name,
+    context:()=>{
+      const selected=$("agent-picker").selectedOptions[0];
+      const assigned=selected?.dataset.model;
+      return {
+        agent:selected?.dataset.name || "Main agent",
+        runtime:state ? runtimeName(assigned ? "lightweight" : state.runtime) : "Loading…",
+        model:billingLabel(assigned || state?.modelId) || "Runtime default",
+        members:meeting?.members.map(member=>member.name),
+        // A preserved draft can still target a different agent. Only the
+        // read-only plan follows the displayed transcript, never send grants.
+        run:displayed && displayed.id===new URLSearchParams(location.search).get("run") &&
+          ["chat","delegation"].includes(displayed.feature) ? displayed : undefined
+      };
+    },
     images:()=>!meeting&&(state?.runtime==="lightweight"||Boolean($("agent-picker").selectedOptions[0]?.dataset.model)),
     voiceDestination,
     sendVoice:async (id,text,target,revision,destination)=>{
       const agent=$("agent-picker").selectedOptions[0];
       if(!destination||destination!==voiceDestination()||!providerReady||meeting||hasDraft()||targetPending||target!==agent?.value||revision!==state.revision||
         $("prompt").value.trim()||$("submit").disabled)throw Error("VOICE_TARGET_CHANGED");
-      const run=target?await api("/api/operations/run",{id,chatParent:chatParent(),operation:target,settingsRevision:revision,revision:Number(agent.dataset.revision),brief:text}):
-        await api("/api/runs",{id,chatParent:chatParent(),feature:"chat",prompt:text,settingsRevision:revision,
+      const run=target?await api("/api/operations/run",{id,thinking:thinking(),chatParent:chatParent(),operation:target,settingsRevision:revision,revision:Number(agent.dataset.revision),brief:text}):
+        await api("/api/runs",{id,thinking:thinking(),chatParent:chatParent(),feature:"chat",prompt:text,settingsRevision:revision,
           projectContext:$("read-project").checked,memory:state.runtime==="lightweight"?memory.consent():undefined});
       // Advance only the acknowledged thread. Navigation during delivery
       // must not pull the owner back or switch a subsequent recording.
@@ -844,7 +862,7 @@ $("run-form").onsubmit = async (event) => {
   const feature = $("feature").value,
     entered=$("prompt").value.trim(),files=attachments(),
     prompt=entered||(files.length?"Review the attached files.":"");
-  const media=feature==="chat"?{settingsRevision:state.revision,...(files.length?{attachments:files}:{})}:{};
+  const media=feature==="chat"?{thinking:thinking(),settingsRevision:state.revision,...(files.length?{attachments:files}:{})}:{};
   const unchanged=()=>!window.satChat?.attachmentsBusy?.()&&entered===$("prompt").value.trim()&&JSON.stringify(attachments())===JSON.stringify(files);
   if(!prompt){$("submit").disabled=false;return}
   if(meeting){
@@ -889,7 +907,7 @@ $("run-form").onsubmit = async (event) => {
   }
   if(feature==="chat"&&agent?.value){
     const revision=Number(agent.dataset.revision);
-    if(!agentRequest||agentRequest.settingsRevision!==state.revision||JSON.stringify(agentRequest.attachments||[])!==JSON.stringify(files)||agentRequest.chatParent!==parent||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
+    if(!agentRequest||agentRequest.thinking!==media.thinking||agentRequest.settingsRevision!==state.revision||JSON.stringify(agentRequest.attachments||[])!==JSON.stringify(files)||agentRequest.chatParent!==parent||agentRequest.operation!==agent.value||agentRequest.brief!==prompt||agentRequest.revision!==revision)
       agentRequest={id:crypto.randomUUID(),...media,chatParent:parent,operation:agent.value,revision,brief:prompt};
     $("agent-picker").disabled=true;
     try{
@@ -912,7 +930,7 @@ $("run-form").onsubmit = async (event) => {
   }
   const projectContext=feature==="chat" && route==="chat" && $("read-project").checked;
   if (
-    !draftRequest || draftRequest.settingsRevision!==media.settingsRevision || JSON.stringify(draftRequest.attachments||[])!==JSON.stringify(files)|| draftRequest.chatParent!==parent || projectContext!==draftRequest.projectContext || allowProject!==draftRequest.allowProject ||
+    !draftRequest || draftRequest.thinking!==media.thinking || draftRequest.settingsRevision!==media.settingsRevision || JSON.stringify(draftRequest.attachments||[])!==JSON.stringify(files)|| draftRequest.chatParent!==parent || projectContext!==draftRequest.projectContext || allowProject!==draftRequest.allowProject ||
     allowActions !== draftRequest.allowActions ||
     feature !== draftRequest.feature ||
     JSON.stringify(pick?.reference)!==JSON.stringify(draftRequest.reference) ||
