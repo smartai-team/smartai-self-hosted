@@ -1,5 +1,23 @@
 import SwiftUI
 
+#if targetEnvironment(macCatalyst)
+enum SATDesktopTaskBoardLayout {
+    static let inset: CGFloat = 16
+    static let gap: CGFloat = 16
+
+    /// Size against the workspace pane so resizing the sidebar also reflows the board.
+    static func columnWidth(in width: CGFloat) -> CGFloat {
+        let usable = max(0, width - 2 * inset)
+        let minimum: CGFloat = 260
+        let columns = CGFloat(SATDisplayColumn.allCases.count)
+        let visible = min(columns, max(1, floor((usable + gap) / (minimum + gap))))
+        let share = (usable - gap * (visible - 1)) / visible
+        // Match the web board's 320-point cards unless the entire board fits.
+        return visible == columns ? share : max(minimum, min(320, share))
+    }
+}
+#endif
+
 struct TasksBoardView: View {
     @Environment(\.satTheme) private var theme
 
@@ -9,7 +27,9 @@ struct TasksBoardView: View {
     var onRefresh: () async -> Void
     var onSelectTask: (TaskItem) -> Void
 
+    #if !targetEnvironment(macCatalyst)
     @State private var focusedColumn: SATDisplayColumn?
+    #endif
 
     private var columns: [SATDisplayColumn] {
         SATDisplayColumn.allCases
@@ -21,18 +41,23 @@ struct TasksBoardView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            #if !targetEnvironment(macCatalyst)
             columnStrip
+            #endif
             tasksBoard
                 .refreshable { await onRefresh() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if !targetEnvironment(macCatalyst)
         .onAppear {
             if focusedColumn == nil {
                 focusedColumn = columns.first
             }
         }
+        #endif
     }
 
+    #if !targetEnvironment(macCatalyst)
     @ViewBuilder
     private var columnStrip: some View {
         let p = theme.palette
@@ -85,15 +110,31 @@ struct TasksBoardView: View {
             }
         }
     }
+    #endif
 
     private var tasksBoard: some View {
         GeometryReader { geo in
+            #if targetEnvironment(macCatalyst)
+            let width = SATDesktopTaskBoardLayout.columnWidth(in: geo.size.width)
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: SATDesktopTaskBoardLayout.gap) {
+                    ForEach(columns) { col in
+                        columnView(col, columnHeight: max(0, geo.size.height - 24), columnWidth: width)
+                    }
+                }
+                .padding(.horizontal, SATDesktopTaskBoardLayout.inset)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            #else
             let boardHeight = max(geo.size.height, 120)
             let columnWidth = max(geo.size.width - 32, 280)
 
             TabView(selection: $focusedColumn) {
                 ForEach(columns) { col in
                     columnView(col, columnHeight: boardHeight, columnWidth: columnWidth)
+                        .padding(.horizontal, 16)
                         .tag(col as SATDisplayColumn?)
                 }
             }
@@ -103,6 +144,7 @@ struct TasksBoardView: View {
                 guard old != new, new != nil else { return }
                 SATHaptics.selection()
             }
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -135,10 +177,18 @@ struct TasksBoardView: View {
                                 taskCard(task)
                             }
                             .buttonStyle(SATPressStyle())
+                            #if targetEnvironment(macCatalyst)
+                            .accessibilityValue(col.label)
+                            #endif
                         }
                     }
                 }
+                #if targetEnvironment(macCatalyst)
+                .padding(.horizontal, 12)
+                .satFloatingTabBarContentInset(extra: 76) // Clear the floating New task button.
+                #else
                 .satFloatingTabBarContentInset(extra: 12)
+                #endif
             }
             .frame(maxHeight: .infinity)
         }
@@ -152,15 +202,38 @@ struct TasksBoardView: View {
             RoundedRectangle(cornerRadius: SATRadius.card, style: .continuous)
                 .stroke(p.border.opacity(0.3), lineWidth: 1)
         )
-        .padding(.horizontal, 16)
     }
+
+    #if targetEnvironment(macCatalyst)
+    private func columnAccent(_ col: SATDisplayColumn, palette p: SATThemePalette) -> Color {
+        switch col {
+        case .to_do: p.primary
+        case .blocked: p.danger
+        case .in_progress: .orange
+        case .review: .purple
+        case .needs_approval: .cyan
+        case .done: p.success
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func columnHeader(_ col: SATDisplayColumn, count: Int, palette p: SATThemePalette) -> some View {
         HStack {
+            #if targetEnvironment(macCatalyst)
+            Circle().fill(columnAccent(col, palette: p))
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(col.label.uppercased())
+                .font(.satCaption.weight(.bold))
+                .tracking(0.6)
+                .foregroundStyle(p.text)
+                .accessibilityAddTraits(.isHeader)
+            #else
             Text(col.label)
                 .font(.satSubheadline)
                 .foregroundStyle(p.textMuted)
+            #endif
             Text("\(count)")
                 .font(.satCaption2)
                 .foregroundStyle(p.primaryStrong)
@@ -177,9 +250,10 @@ struct TasksBoardView: View {
     @ViewBuilder
     private func taskCard(_ task: TaskItem) -> some View {
         let p = theme.palette
-        let column = SATDisplayColumn.column(forStatus: task.status)
         VStack(alignment: .leading, spacing: 10) {
-            SATStatusPill(column: column)
+            #if !targetEnvironment(macCatalyst)
+            SATStatusPill(column: SATDisplayColumn.column(forStatus: task.status))
+            #endif
             Text(task.title)
                 .font(.satSubheadline)
                 .foregroundStyle(p.text)

@@ -35,9 +35,9 @@ private struct ChatWorkspaceView: View {
     @State private var showNewMeeting = false
     @State private var subchatAgentId: SubchatAgentTarget?
 
-    private var inbox: ChatInbox {
-        ChatInbox.build(sessions: sessions, agents: agents, meetings: meetings)
-    }
+    @State private var showDirectPicker = false
+    @State private var pickedAgentId: String?
+    @State private var openingDirect = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -47,7 +47,7 @@ private struct ChatWorkspaceView: View {
                         .padding(.vertical, 8)
                         .accessibilityLabel("Chat sections")
                 }
-                if let accessError {
+                if let accessError, (desktopSection ?? selectedStudio) == .chat {
                     HStack {
                         Text(accessError).font(.satCaption).foregroundStyle(theme.palette.textMuted)
                         Spacer()
@@ -113,7 +113,10 @@ private struct ChatWorkspaceView: View {
     private func loadFeatureAccess() async {
         let token = UUID(); accessRequest = token
         featureAccess = nil; accessError = nil
-        guard !session.isShowingCachedWorkspace else { return }
+        guard !session.isShowingCachedWorkspace else {
+            if (desktopSection ?? selectedStudio) != .chat { accessError = "Reconnect to open this studio." }
+            return
+        }
         guard scope == SATWorkspaceScope(session: session) else { return }
         if session.usePreviewData {
             let args = ProcessInfo.processInfo.arguments
@@ -132,8 +135,8 @@ private struct ChatWorkspaceView: View {
         do {
             let response = try await api.fetchPlatformMe(usageDetail: false)
             guard !Task.isCancelled, token == accessRequest, scope == SATWorkspaceScope(session: session) else { return }
-            guard response.ok else { throw APIError.decode }
-            featureAccess = response.featureAccess
+            guard response.ok, let access = response.featureAccess else { throw APIError.decode }
+            featureAccess = access
             selectedStudio = selectedStudio.resolved(featureAccess)
         } catch {
             guard !Task.isCancelled, token == accessRequest, scope == SATWorkspaceScope(session: session) else { return }
@@ -144,6 +147,7 @@ private struct ChatWorkspaceView: View {
     /// Push after the tap so a swipe-action menu cannot compare a second path type in the same gesture.
     private func openThread(_ target: ChatThreadTarget) {
         DispatchQueue.main.async {
+            guard scope == SATWorkspaceScope(session: session) else { return }
             #if targetEnvironment(macCatalyst)
             if let history { history.open(.chat(target)); return }
             #endif
@@ -163,14 +167,6 @@ private struct ChatWorkspaceView: View {
                         message: error,
                         actionTitle: "Retry",
                         action: { Task { await reload() } }
-                    )
-                } else if inbox.channels.isEmpty && inbox.agents.isEmpty && inbox.meetings.isEmpty {
-                    SATEmptyState(
-                        icon: "bubble.left.and.bubble.right",
-                        title: "No conversations yet",
-                        message: "Open a direct agent thread, create a channel, or start a meeting from the web.",
-                        actionTitle: "Create channel",
-                        action: { showNewChannel = true }
                     )
                 } else {
                     VStack(spacing: 8) {
@@ -196,6 +192,18 @@ private struct ChatWorkspaceView: View {
             if let sessionId = SATAppNavigation.consumePendingChatSession() {
                 await openSession(sessionId: sessionId)
             }
+        }
+        .sheet(isPresented: $showDirectPicker, onDismiss: {
+            guard let id = pickedAgentId else { return }
+            pickedAgentId = nil
+            guard ChatInbox.availableAgents(agents).contains(where: { $0.id == id }) else { return }
+            Task { await openDirect(agentId: id) }
+        }) {
+            DirectChatPicker(agents: ChatInbox.availableAgents(agents)) { id in
+                pickedAgentId = id
+                showDirectPicker = false
+            }
+            .satModalEnvironments(session: session, theme: theme)
         }
         .sheet(isPresented: $showNewChannel) {
             NewChannelSheet(agents: agents) { created in
@@ -223,6 +231,8 @@ private struct ChatWorkspaceView: View {
 
     @ViewBuilder
     private var inboxList: some View {
+        let inbox = ChatInbox.build(sessions: sessions, meetings: meetings)
+        let canStart = !ChatInbox.availableAgents(agents).isEmpty
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if !inbox.pinned.isEmpty {
@@ -235,7 +245,7 @@ private struct ChatWorkspaceView: View {
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
-                                threadMenu(session, pinTitle: "Unpin", pinIcon: "pin.slash")
+                                threadMenu(session)
                             }
                         }
                     }
@@ -247,11 +257,11 @@ private struct ChatWorkspaceView: View {
                             Button {
                                 openThread(.session(session))
                             } label: {
-                                sessionRow(session, icon: "circle.fill", iconColor: .orange)
+                                sessionRow(session)
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
-                                threadMenu(session, pinTitle: "Pin", pinIcon: "pin")
+                                threadMenu(session)
                             }
                         }
                     }
@@ -281,7 +291,15 @@ private struct ChatWorkspaceView: View {
                     }
                 }
 
-                collapsibleSection(.directAgents, title: "Direct agents") {
+                collapsibleSection(
+                    .directAgents,
+                    title: "Direct agents",
+                    trailingAction: canStart ? { showDirectPicker = true } : nil,
+                    trailingAccessibilityLabel: "Start a direct chat"
+                ) {
+                    if inbox.agents.isEmpty {
+                        sectionEmpty(canStart ? "Tap + to start a chat with an agent." : "No conversations yet.")
+                    }
                     ForEach(inbox.agents) { row in
                         agentSection(row)
                     }
@@ -378,7 +396,7 @@ private struct ChatWorkspaceView: View {
                         .tracking(1.2)
                         .foregroundStyle(p.textMuted)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -386,14 +404,18 @@ private struct ChatWorkspaceView: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint(expanded ? "Double tap to collapse" : "Double tap to expand")
 
-            if expanded, let trailingAction {
+            if let trailingAction {
                 Button(action: trailingAction) {
                     Image(systemName: trailingIcon)
                         .font(.caption.weight(.bold))
                         .foregroundStyle(p.primaryStrong)
                         .frame(width: 28, height: 28)
                         .background(Circle().fill(p.primarySoft.opacity(0.7)))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(section == .directAgents && openingDirect)
                 .accessibilityLabel(trailingAccessibilityLabel ?? "Add")
             }
         }
@@ -408,21 +430,22 @@ private struct ChatWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func sessionRow(_ session: ChatSession, icon: String? = nil, iconColor: Color? = nil) -> some View {
+    private func sessionRow(_ session: ChatSession) -> some View {
         let p = theme.palette
         HStack(spacing: 12) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(iconColor ?? p.primaryStrong)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(p.primarySoft))
-            } else if let channelId = session.channelId, !channelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("#")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(p.primaryStrong)
-            } else {
-                agentAvatar(session.agentId ?? "main")
+            Group {
+                if let channelId = session.channelId, !channelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("#")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(p.primaryStrong)
+                } else {
+                    agentAvatar(session.agentId ?? "main")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if session.isUnread == true {
+                    Circle().fill(.orange).frame(width: 10, height: 10).accessibilityLabel("Unread")
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.displayTitle(mainAgentName: agents.first(where: { $0.id == "main" })?.displayName ?? "Pip"))
@@ -471,10 +494,16 @@ private struct ChatWorkspaceView: View {
     private func agentSection(_ row: ChatInbox.AgentRow) -> some View {
         let p = theme.palette
         let expanded = expandedAgents.contains(row.agentId)
+        let enabled = agents.contains { $0.id == row.agentId && $0.disabled != true }
+        let target = row.dmSession ?? (enabled ? nil : row.subchats.first)
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Button {
-                    Task { await openDirect(agentId: row.agentId) }
+                    if let target {
+                        openThread(.session(target))
+                    } else {
+                        Task { await openDirect(agentId: row.agentId) }
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         agentAvatar(row.agentId)
@@ -482,7 +511,7 @@ private struct ChatWorkspaceView: View {
                             Text(row.agentId == "main" ? agents.first(where: { $0.id == "main" })?.displayName ?? "Pip" : "@\(row.agentId)")
                                 .font(.satSubheadline.weight(.semibold))
                                 .foregroundStyle(p.text)
-                            Text(row.dmSession?.subtitle ?? "Start direct chat")
+                            Text(target?.subtitle ?? "Start direct chat")
                                 .font(.satCaption2)
                                 .foregroundStyle(p.textMuted)
                                 .lineLimit(1)
@@ -491,6 +520,11 @@ private struct ChatWorkspaceView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    if let dm = row.dmSession {
+                        pinAction(dm)
+                    }
+                }
 
                 if !row.subchats.isEmpty {
                     Button {
@@ -500,17 +534,28 @@ private struct ChatWorkspaceView: View {
                             .font(.caption.weight(.bold))
                             .foregroundStyle(p.textMuted)
                             .frame(width: 28, height: 28)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Subchats with @\(row.agentId)")
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 }
 
-                Button {
-                    subchatAgentId = SubchatAgentTarget(agentId: row.agentId)
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(p.primaryStrong)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(p.primarySoft.opacity(0.7)))
+                if enabled {
+                    Button {
+                        subchatAgentId = SubchatAgentTarget(agentId: row.agentId)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(p.primaryStrong)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(p.primarySoft.opacity(0.7)))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("New subchat with @\(row.agentId)")
                 }
             }
             .padding(14)
@@ -542,7 +587,7 @@ private struct ChatWorkspaceView: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
-                        threadMenu(sub)
+                        if sub.isDirectDM { pinAction(sub) } else { threadMenu(sub) }
                     }
                 }
             }
@@ -593,15 +638,34 @@ private struct ChatWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func threadMenu(_ session: ChatSession, pinTitle: String? = nil, pinIcon: String? = nil) -> some View {
+    private func pinAction(_ session: ChatSession) -> some View {
         let pinned = session.isPinned == true
         Button {
             Task { await togglePin(session) }
         } label: {
-            Label(pinTitle ?? (pinned ? "Unpin" : "Pin"), systemImage: pinIcon ?? (pinned ? "pin.slash" : "pin"))
+            Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin")
+        }
+    }
+
+    @ViewBuilder
+    private func threadMenu(_ chat: ChatSession) -> some View {
+        pinAction(chat)
+        if chat.isUnread == true {
+            Button {
+                Task { await markRead(chat) }
+            } label: {
+                Label("Mark as read", systemImage: "envelope.open")
+            }
+        }
+        if let id = ChatInbox.subchatAgent(for: chat, agents: agents) {
+            Button {
+                subchatAgentId = SubchatAgentTarget(agentId: id)
+            } label: {
+                Label("New subchat", systemImage: "plus")
+            }
         }
         Button(role: .destructive) {
-            Task { await deleteSession(session) }
+            Task { await deleteSession(chat) }
         } label: {
             Label("Delete", systemImage: "trash")
         }
@@ -614,7 +678,8 @@ private struct ChatWorkspaceView: View {
 
     @MainActor
     private func openDirect(agentId: String) async {
-        if let existing = sessions.first(where: { $0.agentId == agentId && $0.isDirectDM }) {
+        guard !openingDirect, scope == SATWorkspaceScope(session: session) else { return }
+        if let existing = ChatInbox.existingDirect(agentId: agentId, sessions: sessions) {
             openThread(.session(existing))
             return
         }
@@ -639,8 +704,11 @@ private struct ChatWorkspaceView: View {
             return
         }
         guard let api = session.makeTenantAPI() else { return }
+        openingDirect = true
+        defer { openingDirect = false }
         do {
             let created = try await api.createChatSession(agentId: agentId, mode: "agent_main")
+            guard scope == SATWorkspaceScope(session: session) else { return }
             upsertSession(created)
             openThread(.session(created))
         } catch let err {
@@ -724,16 +792,33 @@ private struct ChatWorkspaceView: View {
     }
 
     @MainActor
+    private func markRead(_ chat: ChatSession) async {
+        guard scope == SATWorkspaceScope(session: session), let api = session.makeTenantAPI() else { return }
+        do {
+            let updated = try await api.patchChatSession(id: chat.id, isUnread: false)
+            guard scope == SATWorkspaceScope(session: session), updated.id == chat.id else { return }
+            withAnimation(SATMotion.springSnappy) { upsertSession(updated) }
+            SATHaptics.success()
+        } catch {
+            guard scope == SATWorkspaceScope(session: session) else { return }
+            self.error = "Couldn’t mark as read. \(UserFacingError.message(for: error))"
+            SATHaptics.error()
+        }
+    }
+
+    @MainActor
     private func togglePin(_ sessionToPin: ChatSession) async {
-        guard let api = session.makeTenantAPI() else { return }
+        guard scope == SATWorkspaceScope(session: session), let api = session.makeTenantAPI() else { return }
         let current = sessionToPin.isPinned ?? false
         do {
             let updated = try await api.patchChatSession(id: sessionToPin.id, isPinned: !current)
+            guard scope == SATWorkspaceScope(session: session) else { return }
             withAnimation(SATMotion.springSnappy) {
                 upsertSession(updated)
             }
             SATHaptics.success()
         } catch {
+            guard scope == SATWorkspaceScope(session: session) else { return }
             self.error = "Failed to pin: \(UserFacingError.message(for: error))"
             SATHaptics.error()
         }
@@ -741,17 +826,97 @@ private struct ChatWorkspaceView: View {
 
     @MainActor
     private func deleteSession(_ sessionToDelete: ChatSession) async {
-        guard let api = session.makeTenantAPI() else { return }
+        guard scope == SATWorkspaceScope(session: session), let api = session.makeTenantAPI() else { return }
         do {
             try await api.deleteChatSession(id: sessionToDelete.id)
+            guard scope == SATWorkspaceScope(session: session) else { return }
             withAnimation(SATMotion.easeOut) {
                 sessions.removeAll { $0.id == sessionToDelete.id }
             }
             SATHaptics.success()
         } catch {
+            guard scope == SATWorkspaceScope(session: session) else { return }
             self.error = "Failed to delete: \(UserFacingError.message(for: error))"
             SATHaptics.error()
         }
+    }
+}
+
+struct DirectChatPicker: View {
+    let agents: [AgentSummary]
+    let onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.satTheme) private var theme
+    @State private var query = ""
+
+    private var matches: [AgentSummary] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return agents.filter {
+            term.isEmpty || $0.displayName.localizedCaseInsensitiveContains(term)
+                || "@\($0.id)".localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    var body: some View {
+        let results = matches
+        VStack(spacing: 0) {
+            Text("New chat")
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .overlay(alignment: .leading) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 8)
+            HStack(alignment: .center, spacing: 9) {
+                Image(systemName: "magnifyingglass").foregroundStyle(theme.palette.textMuted)
+                    .accessibilityHidden(true)
+                TextField("Search agents", text: $query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .frame(minHeight: 40)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 32, height: 40)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }
+            .font(.body)
+            .padding(.horizontal, 12)
+            .background(theme.palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+            List(results) { agent in
+                Button { onPick(agent.id) } label: {
+                    HStack(spacing: 12) {
+                        SATAgentAvatar(agent: agent, size: .large)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(agent.displayName).font(.satSubheadline.weight(.semibold))
+                                .foregroundStyle(theme.palette.text)
+                            Text("@\(agent.id)").font(.satCaption2)
+                                .foregroundStyle(theme.palette.textMuted)
+                        }
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(theme.palette.surface)
+            }
+            .overlay { if results.isEmpty { ContentUnavailableView.search(text: query) } }
+            .scrollContentBackground(.hidden)
+        }
+        .foregroundStyle(theme.palette.text)
+        .background(theme.palette.surface)
     }
 }
 

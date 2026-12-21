@@ -253,6 +253,9 @@ struct HomeLayoutPayload: Codable, Equatable {
     let label: String?
     let embed: Bool?
     let metricKey: String?
+    let chartStyle: String?
+    let factoryWidget: String?
+    let factoryId: String?
     let range: String?
     let limit: Int?
     let aiWidgetKind: String?

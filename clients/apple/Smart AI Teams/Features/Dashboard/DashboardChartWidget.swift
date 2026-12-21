@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 
 struct DashboardAnalyticsChartWidget: View {
     @Environment(\.satTheme) private var theme
@@ -30,8 +31,25 @@ struct DashboardAnalyticsChartWidget: View {
             } else if chartData.isEmpty {
                 emptyState
             } else {
+                #if targetEnvironment(macCatalyst)
+                let points = chartData
+                Chart(points.indices, id: \.self) { index in
+                    let point = points[index]
+                    if item.payload?.chartStyle == "bars" {
+                        BarMark(x: .value("Day", point.label), y: .value(title, point.value))
+                            .cornerRadius(4)
+                    } else if points.count == 1 {
+                        PointMark(x: .value("Day", point.label), y: .value(title, point.value))
+                    } else {
+                        LineMark(x: .value("Day", point.label), y: .value(title, point.value))
+                    }
+                }
+                .foregroundStyle(theme.palette.primaryStrong)
+                .frame(height: 180)
+                #else
                 DashboardActivityChart(data: chartData, accent: theme.palette.primaryStrong)
                     .frame(height: 120)
+                #endif
             }
         }
     }

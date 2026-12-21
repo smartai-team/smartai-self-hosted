@@ -172,6 +172,7 @@ struct SATFactoryTicket: Decodable, Identifiable {
         let state: String
         let cursor: Int
         let completion: String?
+        var finishedAt: String? = nil
     }
 
     let id: String

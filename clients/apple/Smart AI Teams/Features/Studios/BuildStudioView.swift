@@ -61,7 +61,8 @@ struct BuildStudioView: View {
                 }.refreshable { await load() }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task { await load() }
+        // The sidebar can select Build before the workspace has returned its feature flags.
+        .task(id: canUse()) { if canUse() { await load() } }
         .sheet(isPresented: $creating) {
             BuildCreateProjectView(agents: agents, scope: scope, canUse: canUse, onDenied: onDenied) { project in
                 projects.insert(project, at: 0)
@@ -85,9 +86,13 @@ struct BuildStudioView: View {
         async let loaded = SATWorkflowAccessRead.result(operation: { try await api.studio.builds() }, onDenied: { if current { onDenied() } })
         async let loadedAgents = api.fetchAgents()
         do {
-            let result = await loaded; let rows = try result.get(); let team = try await loadedAgents
+            let rows = try await loaded.get()
             guard current, request == token else { return }
-            projects = rows; agents = team.filter { $0.disabled != true }
+            projects = rows
+            loading = false
+            let team = try await loadedAgents
+            guard current, request == token else { return }
+            agents = team.filter { $0.disabled != true }
         } catch { guard current, request == token else { return }; self.error = UserFacingError.message(for: error) }
     }
 }

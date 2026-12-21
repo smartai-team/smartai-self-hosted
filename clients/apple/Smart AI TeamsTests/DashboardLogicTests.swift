@@ -8,6 +8,60 @@ final class DashboardLogicTests: XCTestCase {
         XCTAssertTrue(DashboardLogic.theaterAgents(liveAgents: [], workstream: nil, activeAgentId: "main").isEmpty)
     }
 
+    func testDesktopAttentionMatchesWebReasonsAndOrder() throws {
+        let now = try XCTUnwrap(SATDateFormat.parseISO("2026-12-13T12:00:00Z"))
+        let early = "2026-12-11T12:00:00Z"
+        let tasks = [
+            TaskItem(id: "blocked", title: "Blocked", status: "blocked", dueAt: "invalid"),
+            TaskItem(id: "approval", title: "Review request", status: "needs_approval", dueAt: early),
+            TaskItem(id: "late", title: "Follow up", status: "in_progress", dueAt: "2026-12-12T12:00:00Z"),
+            TaskItem(id: "done", title: "Closed", status: "done", dueAt: early),
+            TaskItem(id: "cancelled", title: "Cancelled", status: "cancelled", dueAt: early),
+            TaskItem(id: "qa", title: "QA", status: "review"),
+            TaskItem(id: "today", title: "On time", status: "assigned", dueAt: "2026-12-13T12:00:00Z")
+        ]
+        let items = DashboardLogic.attentionItems(tasks, now: now)
+        XCTAssertEqual(items.map(\.id), ["approval", "late", "blocked"])
+        XCTAssertEqual(items.map(\.reasons), [["Approval", "Overdue"], ["Overdue"], ["Blocked"]])
+        XCTAssertNil(items.last?.due)
+    }
+
+    #if targetEnvironment(macCatalyst)
+    @MainActor
+    func testFactoryDashboardOnlyCountsReadyWorkAssignedToSelectedFactory() throws {
+        func ticket(state: String?, points: Double? = 2, status: String = "assigned") -> SATFactoryTicket {
+            SATFactoryTicket(id: "id", title: "Task", status: status, storyPoints: points, factoryIds: ["factory"],
+                factoryRun: state.map { .init(factoryId: "factory", state: $0, cursor: 0, completion: nil) })
+        }
+        XCTAssertTrue(DashboardFactoryWidget.ready(ticket(state: nil), in: "factory"))
+        XCTAssertTrue(DashboardFactoryWidget.ready(ticket(state: "ready", status: "in_progress"), in: nil))
+        XCTAssertFalse(DashboardFactoryWidget.ready(ticket(state: nil), in: "other"))
+        XCTAssertFalse(DashboardFactoryWidget.ready(ticket(state: nil, points: nil), in: nil))
+        XCTAssertFalse(DashboardFactoryWidget.ready(ticket(state: "running"), in: nil))
+        XCTAssertFalse(DashboardFactoryWidget.ready(ticket(state: "needs_attention"), in: nil))
+        XCTAssertFalse(DashboardFactoryWidget.ready(ticket(state: nil, status: "done"), in: nil))
+        let raw = #"{"factoryId":"factory","state":"complete","cursor":1,"completion":"automatic","finishedAt":"2026-12-19T11:11:00Z"}"#
+        let run = try JSONDecoder().decode(SATFactoryTicket.Run.self, from: Data(raw.utf8))
+        XCTAssertEqual(run.finishedAt, "2026-12-19T11:11:00Z")
+    }
+    #endif
+
+    @MainActor
+    func testWebChartStyleSurvivesDecodingWithoutChangingOlderDashboards() throws {
+        let decoder = JSONDecoder()
+        let bars = try decoder.decode(HomeLayoutPayload.self, from: Data(#"{"metricKey":"tasksCreated","chartStyle":"bars"}"#.utf8))
+        XCTAssertEqual(bars.chartStyle, "bars")
+        XCTAssertNil(try decoder.decode(HomeLayoutPayload.self, from: Data("{}".utf8)).chartStyle)
+    }
+
+    func testDesktopRowsFollowSavedOrderAndWrapWithoutLosingWidgets() {
+        let a = HomeLayoutItem(i: "a", x: 0, y: 0, w: 6, h: 3, type: "active_agents", payload: nil)
+        let b = HomeLayoutItem(i: "b", x: 6, y: 0, w: 6, h: 3, type: "recent_tasks", payload: nil)
+        let c = HomeLayoutItem(i: "c", x: 0, y: 3, w: 12, h: 5, type: "power_overview", payload: nil)
+        XCTAssertEqual(DashboardLayoutLogic.desktopRows([b, c, a], width: 1100), [[a, b], [c]])
+        XCTAssertEqual(DashboardLayoutLogic.desktopRows([b, c, a], width: 520), [[a], [b], [c]])
+    }
+
     func testWeeklyCompletionsPreferStatusHistory() throws {
         let now = try XCTUnwrap(SATDateFormat.parseISO("2026-12-13T12:00:00Z"))
         let tasks = [

@@ -77,6 +77,18 @@ private struct SATWorkspaceNavigationBar: ViewModifier {
             SATHaptics.light()
             showSettings = true
         } label: {
+            #if targetEnvironment(macCatalyst)
+            // Catalyst gives the leading item a compact square. Keep the image
+            // centered instead of compressing an entire workspace label into it.
+            Image("SATLogo")
+                .renderingMode(.original)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 26, height: 26)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+            #else
             HStack(spacing: 8) {
                 Image("SATLogo")
                     .resizable()
@@ -99,7 +111,12 @@ private struct SATWorkspaceNavigationBar: ViewModifier {
                     .foregroundStyle(theme.palette.textMuted)
             }
             .frame(maxWidth: 160, alignment: .leading)
+            #endif
         }
+        #if targetEnvironment(macCatalyst)
+        .buttonStyle(.plain)
+        .help(session.activeWorkspace?.displayName ?? "Open settings")
+        #endif
         .accessibilityLabel("Open settings")
         .accessibilityValue(session.activeWorkspace?.displayName ?? "Workspace")
     }

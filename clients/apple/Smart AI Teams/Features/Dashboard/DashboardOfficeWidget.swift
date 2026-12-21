@@ -9,6 +9,8 @@ struct DashboardOfficeWidget: View {
     @Environment(AppSession.self) private var session
     @Bindable var model: DashboardViewModel
     let actions: DashboardNavigationActions
+    var factoryPresence: [OfficeWidgetPresence]? = nil
+    var factoryTitle: String? = nil
 
     @State private var runningAgentIds: Set<String> = []
     @State private var archetypeOverrides: [String: String] = [:]
@@ -19,7 +21,7 @@ struct DashboardOfficeWidget: View {
     @State private var officeError: String?
 
     private var basePresence: [OfficeWidgetPresence] {
-        OfficeWidgetLogic.buildPresence(
+        factoryPresence ?? OfficeWidgetLogic.buildPresence(
             agents: model.agents,
             tasks: model.tasks,
             runningAgentIds: runningAgentIds,
@@ -36,8 +38,8 @@ struct DashboardOfficeWidget: View {
     }
 
     var body: some View {
-        DashboardWidgetShell(title: "Office view", subtitle: "Live agent presence map") {
-            if officeLoading && model.agents.isEmpty {
+        DashboardWidgetShell(title: factoryTitle ?? "Office view", subtitle: factoryTitle == nil ? "Live agent presence map" : "Assigned agents and active steps") {
+            if factoryPresence == nil && officeLoading && model.agents.isEmpty {
                 RoundedRectangle(cornerRadius: SATRadius.control, style: .continuous)
                     .fill(theme.palette.surfaceMuted.opacity(0.75))
                     .frame(height: 220)
@@ -48,12 +50,12 @@ struct DashboardOfficeWidget: View {
                     .foregroundStyle(theme.palette.danger)
             } else {
                 VStack(spacing: 12) {
-                    headerRow
+                    if factoryPresence == nil { headerRow }
                     officeScene
                 }
             }
         }
-        .task { await bootstrapOffice() }
+        .task { if factoryPresence == nil { await bootstrapOffice() } }
         .onDisappear {
             streamTask?.cancel()
             streamTask = nil

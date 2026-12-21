@@ -23,6 +23,26 @@ enum DashboardLogic {
         return "\(value)"
     }
 
+    // Keep eligibility and due-date ordering in sync with web dashboardInsights.
+    struct AttentionItem: Identifiable {
+        let task: TaskItem
+        let due: Date?
+        let reasons: [String]
+        var id: String { task.id }
+    }
+
+    static func attentionItems(_ tasks: [TaskItem], now: Date) -> [AttentionItem] {
+        tasks.compactMap { task -> AttentionItem? in
+            guard task.status != "done", task.status != "cancelled" else { return nil }
+            let due = task.dueAt.flatMap { SATDateFormat.parseISO($0) }
+            var reasons: [String] = []
+            if task.status == "needs_approval" { reasons.append("Approval") }
+            if task.status == "blocked" { reasons.append("Blocked") }
+            if let due, due < now { reasons.append("Overdue") }
+            return reasons.isEmpty ? nil : AttentionItem(task: task, due: due, reasons: reasons)
+        }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+    }
+
     static func openTaskCount(_ tasks: [TaskItem]) -> Int {
         tasks.filter { task in
             let status = String(task.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
