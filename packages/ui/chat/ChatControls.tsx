@@ -1,3 +1,4 @@
+import { ChatHeader, type ChatContext } from "./ChatHeader";
 import { starterSkills } from "../skills/StarterSkills";
 import { ChatModelMenu, preference } from "./ChatModelMenu";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import { Voice } from "./Voice";
 
 type Model = { id: string; label?: string; configured: boolean };
 type Bridge = {
+  context: () => ChatContext;
   settings: () => {
     runtime: string;
     revision: number;
@@ -300,6 +302,10 @@ function Controls({
         <AgentAvatar agentId={current?.dataset.agent || "main"} size="lg" />,
         identity,
       )}
+      {createPortal(
+        <ChatHeader context={bridge.context()} meeting={bridge.meeting()} api={bridge.api} settings={settings} />,
+        el("chat-toolbar"),
+      )}
       <Attachments file={file} draft={draft} ready={ready} />
       <button
         type="button"
@@ -534,15 +540,9 @@ export function mountChat(composer: HTMLElement, field: HTMLTextAreaElement) {
   composer.before(grants, slot("chat-attachments"));
   grants.onclick = () =>
     (el("chat-preferences") as HTMLDialogElement).showModal();
-  const settings = document.createElement("button");
-  settings.type = "button";
-  settings.className = "round-control";
-  settings.ariaLabel = "Chat settings";
-  settings.title = "Chat settings";
-  settings.textContent = "•••";
-  settings.onclick = () =>
-    (el("chat-preferences") as HTMLDialogElement).showModal();
-  heading.after(settings);
+  const toolbar = slot("chat-toolbar");
+  toolbar.className = "flex shrink-0 items-center gap-2";
+  heading.after(toolbar);
   const scroll = slot("chat-thread");
   el("chat-intro").before(scroll);
   scroll.append(el("chat-intro"), el("detail"));

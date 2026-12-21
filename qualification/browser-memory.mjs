@@ -95,6 +95,7 @@ try {
   await page.locator("#prompt").waitFor();
   assert.equal(await page.locator("#setup").isVisible(), false);
   const settings=async()=>{
+    await page.getByRole("button",{name:"Open chat context details"}).click();
     await page.getByRole("button",{name:"Chat settings",exact:true}).click();
     if (!await page.locator("#memory-panel").evaluate(el=>el.open))await page.click("#memory-title");
   };

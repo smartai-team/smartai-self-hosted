@@ -109,6 +109,7 @@ try {
     .getByRole("button", { name: "Stop schedule" })
     .waitFor({ state: "detached" });
   await page.goto(base);
+  await page.getByRole("button",{name:"Open chat context details"}).click();
   await page.click("[aria-label=\"Chat settings\"]");
   await page.locator("#allow-actions").check();
   await page.click("#close-preferences");

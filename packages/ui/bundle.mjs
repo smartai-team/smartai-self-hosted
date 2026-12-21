@@ -21,6 +21,6 @@ await build({
   format:'esm',minify:true,bundle:true,banner:await licenses('unpdf/LICENSE',...pdfNotices),
 })
 await build({entryPoints:['packages/ui/workspace.tsx'],outfile:out+'/workspace.js',banner:await licenses('fflate/LICENSE'),minify:true,bundle:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})
-const css = (await readFile("node_modules/reactflow/dist/style.css","utf8"))+"\n"+(await Promise.all(['globals','factory','empty','workspace','agents/styles','artifacts/styles','automations/styles','factories/styles','skills/styles','chat/motion','chat/styles','chat/attachments','tasks/styles','chrome','dashboard','factories/dialogs','imagine/styles'].map(name=>readFile('packages/ui/'+name+'.css','utf8')))).join('\n')
+const css = (await readFile("node_modules/reactflow/dist/style.css","utf8"))+"\n"+(await Promise.all(['globals','factory','empty','workspace','agents/styles','artifacts/styles','automations/styles','factories/styles','skills/styles','chat/motion','chat/chatCompanionPanels','chat/styles','chat/attachments','tasks/styles','chrome','dashboard','factories/dialogs','imagine/styles'].map(name=>readFile('packages/ui/'+name+'.css','utf8')))).join('\n')
 const result=await postcss([tailwind({...config,content:['./packages/ui/**/*.{ts,tsx}']})]).process(css,{from:undefined})
 await writeFile(out+'/workspace.css',result.css)

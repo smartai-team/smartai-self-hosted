@@ -479,6 +479,7 @@ function voiceDestination(){
 }
 async function show(id) {
   const version = ++displayRequest;
+  if (route === "chat") window.satChat?.sync();
   showHistoryPanel();
   clearTimeout(monitoring);
   const run = await api("/api/runs/" + id+(route==="chat"?"?thread=1":""));
@@ -503,6 +504,7 @@ async function show(id) {
   }
   clearSpeakers();
   displayed=run;
+  if (route === "chat") window.satChat?.sync();
   const box = $("detail");
   box.replaceChildren();
   const conversation = ["chat","delegation","meeting"].includes(run.feature);
@@ -696,6 +698,17 @@ if (route==="chat") {
   $("workspace").append($("workspace").querySelector(":scope > small"));
   window.satChat?.bind({
     api,settings:()=>state,meeting:()=>meeting?.name,
+    context:()=>{
+      const selected=$("agent-picker").selectedOptions[0];
+      const assigned=selected?.dataset.model;
+      return {
+        agent:selected?.dataset.name || "Main agent",
+        runtime:state ? runtimeName(assigned ? "lightweight" : state.runtime) : "Loading…",
+        model:billingLabel(assigned || state?.modelId) || "Runtime default",
+        members:meeting?.members.map(member=>member.name),
+        run:chatParent() ? displayed : undefined
+      };
+    },
     images:()=>!meeting&&(state?.runtime==="lightweight"||Boolean($("agent-picker").selectedOptions[0]?.dataset.model)),
     voiceDestination,
     sendVoice:async (id,text,target,revision,destination)=>{
