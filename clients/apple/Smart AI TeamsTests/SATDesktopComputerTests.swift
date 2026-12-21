@@ -66,25 +66,21 @@ final class SATDesktopComputerTests: XCTestCase {
         XCTAssertEqual(name, "Mail")
     }
 
-    func testPlannerOnlySeesAppNamesDuringDiscovery() async throws {
+    func testDiscoveryAsksLocallyBeforeReadingOrSharing() async throws {
         let bridge = MailFixture()
         bridge.inventory = [["pid": 1, "id": 21, "app": "Xcode", "title": "Private Project"], ["pid": 2, "id": 22, "app": "Preview", "title": "Private Report"]]
-        let match = try await MacWindowDiscovery.discover(task: "Inspect the compiler warnings", bridge: bridge, planner: { _, _, elements, _ in
-            XCTAssertEqual(Set(elements.map(\.label)), ["Xcode", "Preview"])
-            let target = try XCTUnwrap(elements.first { $0.label == "Xcode" })
-            return MacComputerPlan(action: MacComputerAction(kind: "press", x: nil, y: nil, message: nil, target: target.id, text: nil), approve: {})
-        }, current: { true })
-        guard case .ready(let found) = match else { return XCTFail("Expected one Xcode window") }
-        XCTAssertEqual(found.id, 21)
+        let match = try await MacWindowDiscovery.discover(task: "Inspect the compiler warnings", bridge: bridge, current: { true })
+        guard case .choose(let options) = match else { return XCTFail("Expected a local user choice") }
+        XCTAssertEqual(Set(options.map(\.id)), [21,22])
         XCTAssertEqual(bridge.captures, 0)
     }
 
-    func testRunCreatesOneDraftWithoutIntermediateApprovals() async throws {
+    func testRunRequiresReviewBeforeWritingExactlyOneDraft() async throws {
         let runner = MacTaskRun(), mac = MailFixture()
         let finished = expectation(description: "Task result")
         mac.inventory = [["pid": 77, "id": 8, "app": "Mail", "title": "Inbox", "mail": true]]
         let match = try await MacWindowDiscovery.discover(task: "Draft a reply in Mail", bridge: mac,
-            planner: { _, _, _, _ in XCTFail("Named app resolves locally"); throw CancellationError() }, current: { true })
+            current: { true })
         guard case .ready(let win) = match else { return XCTFail("Expected automatic selection") }
         runner.start(window: win, task: "Draft a reply", draft: true, bridge: mac, current: { true }, planner: { _, _, elements, _ in
             XCTAssertEqual(elements.filter(\.write).map(\.id), [0])
@@ -92,10 +88,78 @@ final class SATDesktopComputerTests: XCTestCase {
             let action = try JSONDecoder().decode(MacComputerAction.self, from: Data(#"{"kind":"write","target":0,"text":"Thanks!"}"#.utf8))
             return MacComputerPlan(action: action, approve: {})
         }, result: { _ in finished.fulfill() })
+        for _ in 0..<100 where runner.pendingText == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(runner.pendingText, "Thanks!")
+        XCTAssertEqual(mac.drafts, [])
+        runner.approve()
+        runner.approve()
         await fulfillment(of: [finished], timeout: 3)
         XCTAssertEqual(mac.drafts, ["Thanks!"])
         XCTAssertNil(runner.review)
         XCTAssertFalse(runner.active)
+    }
+
+    func testMailPlannerCannotClaimAnUnwrittenDraft() async throws {
+        let runner = MacTaskRun(), mac = MailFixture()
+        let w = MacTaskWindow(pid: 77, id: 8, title: "Inbox", app: "Mail", mail: true)
+        runner.start(window: w, task: "Draft a reply", draft: true, bridge: mac, current: { true }, planner: { _,_,_,_ in
+            MacComputerPlan(action: .init(kind: "done", x: nil, y: nil, message: "Draft created", target: nil, text: nil),
+                            approve: { XCTFail() })
+        }, result: { _ in XCTFail() })
+        for _ in 0..<100 where runner.active { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(runner.status, "No reply was drafted.")
+        XCTAssertEqual(runner.plannerResponse, "Draft created")
+        XCTAssertTrue(mac.drafts.isEmpty)
+    }
+
+    func testExactScrollRequiresNoPlannerAndRevalidates() async throws {
+        XCTAssertNil(MacQuickCommand.scrollDirection("scroll up then send"))
+        XCTAssertEqual(MacQuickCommand.scrollDirection(" Scroll UP. "), -1)
+        let runner = MacTaskRun(), mac = MailFixture()
+        mac.navigationFixture = true
+        let win = MacTaskWindow(pid: 55, id: 7, title: "Document", app: "Test", mail: false)
+        var checks = 0
+        let finished = expectation(description: "Scrolled")
+        runner.start(window: win, task: "scroll down", draft: false, bridge: mac, current: { true },
+            planner: { _,_,_,_ in XCTFail(); throw CancellationError() },
+            authorize: { checks += 1 }, result: { _ in finished.fulfill() })
+        await fulfillment(of: [finished], timeout: 3)
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(mac.effects, ["scroll 1"])
+        XCTAssertEqual(mac.captures, 1)
+    }
+
+    func testQuickClickRejectsDuplicateLabelsAndNeverFallsBack() async throws {
+        let runner = MacTaskRun(recognize: { _ in [("Next", .zero)] + Array(repeating: ("Other", CGPoint.zero), count: 35) + [("NEXT", .zero)] })
+        let mac = MailFixture()
+        mac.navigationFixture = true
+        runner.start(window: .init(pid: 1, id: 2, title: "", app: "Test", mail: false), task: "click label Next",
+            draft: false, bridge: mac, current: { true },
+            planner: { _,_,_,_ in XCTFail(); throw CancellationError() }, result: { _ in XCTFail() })
+        for _ in 0..<100 where runner.active { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(runner.status.contains("unique match"))
+        XCTAssertNil(runner.review)
+        XCTAssertTrue(mac.effects.isEmpty)
+    }
+
+    func testQuickClickRequiresReviewAndFreshAuthorization() async throws {
+        for denied in [true, false] {
+            let runner = MacTaskRun(recognize: { _ in [("Next", CGPoint(x: 0.5, y: 0.6))] })
+            let mac = MailFixture()
+            mac.navigationFixture = true
+            var results = 0
+            runner.start(window: .init(pid: 1, id: 2, title: "", app: "Test", mail: false), task: "click label Next",
+                draft: false, bridge: mac, current: { true },
+                planner: { _,_,_,_ in XCTFail(); throw CancellationError() },
+                authorize: { if denied { throw CancellationError() } }, result: { _ in results += 1 })
+            for _ in 0..<100 where runner.review == nil { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(runner.review?.label, "Next")
+            XCTAssertTrue(mac.effects.isEmpty)
+            runner.approve()
+            for _ in 0..<100 where runner.active { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(results, denied ? 0 : 1)
+            XCTAssertEqual(mac.effects, denied ? [] : ["click 500 600"])
+        }
     }
 
     func testStopBeforeWorkerReadsMail() async {
@@ -145,6 +209,32 @@ final class SATDesktopComputerTests: XCTestCase {
         XCTAssertEqual(mac.effects, [])
     }
 
+    func testVisualStepRequiresSeparateImageConsentAndDoesNotSavePlannerText() async throws {
+        let runner = MacTaskRun(recognize: { _ in [] }), mac = MailFixture()
+        mac.navigationFixture = true
+        var shared = 0
+        var receipt: String?
+        let w = MacTaskWindow(pid: 55, id: 7, title: "Book", app: "Preview", mail: false)
+        runner.start(window: w, task: "Inspect", draft: false, bridge: mac, current: { true }, planner: { _,_,elements,_ in
+            let id = try XCTUnwrap(elements.first { $0.role == "visual inspection" }?.id)
+            return MacComputerPlan(action: .init(kind: "press", x: nil, y: nil, message: nil, target: id, text: nil), approve: {})
+        }, visual: { _,_,_ in
+            shared += 1
+            return MacComputerPlan(action: .init(kind: "done", x: nil, y: nil, message: "Private text", target: nil, text: nil), approve: {})
+        }, result: { receipt = $0 })
+        for _ in 0..<100 where runner.pendingImage == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(runner.pendingImage)
+        XCTAssertEqual(shared, 0)
+        runner.approve()
+        for _ in 0..<100 where runner.active { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(shared, 1)
+        XCTAssertEqual(receipt, "No Mac actions performed.")
+        XCTAssertEqual(runner.plannerResponse, "Private text")
+        runner.clearFeedback()
+        XCTAssertNil(runner.plannerResponse)
+        XCTAssertTrue(runner.status.isEmpty)
+    }
+
     func testTrustedNavigationRunsThenReobserves() async throws {
         let runner = MacTaskRun(recognize: { _ in [] })
         let mac = MailFixture()
@@ -187,12 +277,46 @@ final class SATDesktopComputerTests: XCTestCase {
         XCTAssertEqual(DesktopHTTPFixture.requests.count, 3)
     }
 
+    func testSelfHostedRejectsNegativeApprovalOnSuccessfulTransport() async throws {
+        let ws = try SelfHostedConnection(address: "https://fixture.invalid", password: "fixture", configuration: network())
+        defer { ws.disconnect(); DesktopHTTPFixture.approved = true }
+        DesktopHTTPFixture.approved = false
+        let proposal = try await ws.proposal(image: Data([1]), task: "Select it", app: "Fixture")
+        do { try await proposal.approve(); XCTFail("Refused action consumed") } catch {}
+    }
+
+    func testSelfHostedValidatesAndSavesTheMatchingReceipt() async throws {
+        let ws = try SelfHostedConnection(address: "https://fixture.invalid", password: "fixture", configuration: network())
+        try await ws.validateComputerAccess()
+        let id = try XCTUnwrap(UUID(uuidString: "55ED0000-0000-4000-8000-000000000001"))
+        try await ws.saveResult("Scrolled", id: id)
+        do { try await ws.saveResult("Wrong", id: UUID()); XCTFail("Accepted the wrong receipt") } catch {}
+        ws.disconnect()
+        do { try await ws.validateComputerAccess(); XCTFail("Accepted after disconnect") } catch {}
+        XCTAssertEqual(DesktopHTTPFixture.requests.map { $0.url!.lastPathComponent }, ["sessions", "result", "result"])
+    }
+
+    func testVoiceCancelledBeforePermissionDoesNotChangeDraft() async {
+        let recording = MacVoiceCommand()
+        recording.begin(current: { true }) { _ in XCTFail("Unexpected delivery") }
+        recording.cancel()
+        await Task.yield()
+        recording.finish()
+        XCTAssertFalse(recording.listening)
+        XCTAssertTrue(recording.transcript.isEmpty)
+    }
+
     func testCloudUsesCurrentChatAndRefusesApprovalAfterLock() async throws {
         let app = AppSession(tenantURLSession: URLSession(configuration: network()))
         app.tenantBaseURL = URL(string: "https://tenant.invalid")
         app.tenantToken = "workspace"
         let chat = try JSONDecoder().decode(ChatSession.self, from: Data(#"{"id":"thread","agentId":"main","sessionKey":"chat:thread"}"#.utf8))
         let context = SATCloudMacComputer(app: app, chat: chat, identity: app.tenantSessionIdentity)
+        try await context.authorize()
+        let api = try XCTUnwrap(app.makeTenantAPI())
+        try await api.appendDesktopResult(sessionId: "thread", text: "Scrolled", entryId: "entry")
+        do { try await api.appendDesktopResult(sessionId: "thread", text: "Scrolled"); XCTFail("Stale receipt") } catch {}
+        do { try await api.appendDesktopResult(sessionId: "other", text: "Scrolled", entryId: "entry"); XCTFail("Wrong chat") } catch {}
         let plan = try await context.proposal(image: Data([1, 2, 3]), task: "Select it", target: "Fixture")
         XCTAssertEqual(plan.action.y, 350)
         XCTAssertTrue(DesktopHTTPFixture.requests.allSatisfy { $0.value(forHTTPHeaderField:"Authorization") == "Bearer workspace" })
@@ -235,8 +359,16 @@ final class SATDesktopComputerTests: XCTestCase {
         captures += 1
         reply(Data([1]), nil)
     }
-    func apply(_ x: Int, y: Int, authorized: @escaping () -> Bool, reply: @escaping (String?) -> Void) { XCTFail() }
-    func scroll(_ direction: Int, authorized: @escaping () -> Bool, reply: @escaping (String?) -> Void) { XCTFail() }
+    func apply(_ x: Int, y: Int, authorized: @escaping () -> Bool, reply: @escaping (String?) -> Void) {
+        XCTAssertTrue(authorized())
+        effects.append("click \(x) \(y)")
+        reply(nil)
+    }
+    func scroll(_ direction: Int, authorized: @escaping () -> Bool, reply: @escaping (String?) -> Void) {
+        XCTAssertTrue(authorized())
+        effects.append("scroll \(direction)")
+        reply(nil)
+    }
     func navigationLabels() -> [String] { XCTAssertTrue(navigationFixture); return ["Next Page"] }
     func navigate(_ label: String, authorized: @escaping () -> Bool, reply: @escaping (String?) -> Void) {
         XCTAssertTrue(navigationFixture && authorized())
@@ -246,24 +378,29 @@ final class SATDesktopComputerTests: XCTestCase {
 }
 
 private final class DesktopHTTPFixture: URLProtocol {
+    nonisolated(unsafe) static var approved = true
     nonisolated(unsafe) static var requests: [URLRequest] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.requests.append(request)
         let path = request.url!.path
-        let response: [String: Any]
+        let response: Any
         switch request.url!.lastPathComponent {
+        case "sessions": response = []
+        case "result": response = ["id":"55ed0000-0000-4000-8000-000000000001"]
+        case "append": response = ["ok":true,"message":["id":"entry","sessionId":"thread","role":"assistant","text":"Scrolled"]] as [String : Any]
         case "pair": response = ["id":"fixture","token":"device","expires":Date.distantFuture.timeIntervalSince1970 * 1000]
         case "mac-plan", "next": response = ["id":"proposal","action":["kind":"click","x":450,"y":350]]
-        case "apply", "__snapshot__": response = ["ok":true]
+        case "apply": response = ["ok": Self.approved]
+        case "__snapshot__": response = ["ok":true]
         case "runtime-archive": response = ["ok":true, "archived":false,"runtimeKey":"agent:main:chat:thread"]
         case "run", "runs": response = ["ok":true,"runId":"fixture-run"]
         case "fixture-run":
             response = ["ok":true,"runId":"fixture-run","done":true,"events":[["kind":"text_delta","delta":#"{"kind":"click","x":450,"y":350}"#]]]
         default: response = ["error":"Unexpected fixture path " + path]
         }
-        let status = response["error"] == nil ? 200 : 404
+        let status = (response as? [String: Any])?["error"] == nil ? 200 : 404
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
             headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: response))

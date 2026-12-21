@@ -61,9 +61,9 @@ enum MacTaskPlanning {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             try VNImageRequestHandler(data: image).perform([request])
-            return (request.results ?? []).prefix(36).compactMap { item in
+            return (request.results ?? []).compactMap { item in
                 guard let text = item.topCandidates(1).first?.string, !text.isEmpty else { return nil }
-                return (String(text.prefix(140)), CGPoint(x: item.boundingBox.midX, y: 1 - item.boundingBox.midY))
+                return (text, CGPoint(x: item.boundingBox.midX, y: 1 - item.boundingBox.midY))
             }
         }.value
     }
@@ -78,7 +78,15 @@ enum MacTaskPlanning {
         let y: Int
         let label: String
     }
+    @Published private(set) var pendingText: String?
     @Published private(set) var review: Review?
+    @Published private(set) var pendingImage: Data?
+    @Published private(set) var plannerResponse: String?
+    func clearFeedback() {
+        guard !active else { return }
+        status = ""
+        plannerResponse = nil
+    }
     private let recognize: (Data) async throws -> [(String, CGPoint)]
     init(recognize: @escaping (Data) async throws -> [(String, CGPoint)] = MacTaskPlanning.words) { self.recognize = recognize }
     private var decision: CheckedContinuation<Bool, Never>?
@@ -91,6 +99,8 @@ enum MacTaskPlanning {
         let pending = decision
         decision = nil
         review = nil
+        pendingImage = nil
+        pendingText = nil
         timeout?.cancel()
         pending?.resume(returning: true)
     }
@@ -100,6 +110,8 @@ enum MacTaskPlanning {
         active = false
         worker?.cancel()
         timeout?.cancel()
+        pendingImage = nil
+        pendingText = nil
         review = nil
         let pending = decision
         decision = nil
@@ -113,8 +125,10 @@ enum MacTaskPlanning {
 
     func start(window: MacTaskWindow, task: String, draft: Bool, bridge: SATDesktopBridge,
                current: @escaping @MainActor () -> Bool, planner: @escaping MacTaskPlanner,
-               visual: MacVisualPlanner? = nil, result: @escaping @MainActor (String) -> Void) {
+               visual: MacVisualPlanner? = nil, authorize: @escaping @MainActor () async throws -> Void = {},
+               result: @escaping @MainActor (String) -> Void) {
         guard !active, current(), !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        clearFeedback()
         let token = UUID()
         let deadline = Date().addingTimeInterval(300)
         identity = token
@@ -137,7 +151,44 @@ enum MacTaskPlanning {
             do {
                 guard valid() else { throw CancellationError() }
                 let summary: String
-                if draft && window.mail {
+                if MacQuickCommand.needsWindow(task) {
+                    status = "Checking the selected window…"
+                    let image: Data = try await withCheckedThrowingContinuation { c in
+                        bridge.preview(window.pid, window: window.id) { data, error in
+                            if let data { c.resume(returning: data) }
+                            else { c.resume(throwing: MacComputerError(error ?? "Could not check this window.")) }
+                        }
+                    }
+                    guard valid() else { throw CancellationError() }
+                    if let direction = MacQuickCommand.scrollDirection(task) {
+                        try await authorize()
+                        guard valid() else { throw CancellationError() }
+                        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                            bridge.scroll(direction, authorized: valid) { error in
+                                if let error { c.resume(throwing: MacComputerError(error)) } else { c.resume() }
+                            }
+                        }
+                        summary = "Sent one scroll " + (direction == 1 ? "down" : "up") + " to " + window.app + "."
+                    } else {
+                        let label = MacQuickCommand.clickLabel(task) ?? ""
+                        let matches = try await recognize(image).filter { $0.0.caseInsensitiveCompare(label) == .orderedSame }
+                        guard matches.count == 1, let point = matches.first?.1, !label.isEmpty,
+                              (0...1).contains(point.x), (0...1).contains(point.y) else {
+                            throw MacComputerError("No unique match for that label. Check the window and try again.")
+                        }
+                        let marked = Review(image: image, x: min(999, Int(point.x * 1000)),
+                                            y: min(999, Int(point.y * 1000)), label: label)
+                        try await confirm(marked, in: window.app, valid: valid)
+                        try await authorize()
+                        guard valid() else { throw CancellationError() }
+                        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                            bridge.apply(marked.x, y: marked.y, authorized: valid) { error in
+                                if let error { c.resume(throwing: MacComputerError(error)) } else { c.resume() }
+                            }
+                        }
+                        summary = "Clicked the approved label in " + window.app + "."
+                    }
+                } else if draft && window.mail {
                     status = "Reading the selected message in Mail…"
                     let body: String = try await withCheckedThrowingContinuation { c in
                         bridge.readMail(window.pid, window: window.id) { value, error in
@@ -145,7 +196,7 @@ enum MacTaskPlanning {
                         }
                     }
                     guard valid() else { throw CancellationError() }
-                    status = "Writing the reply…"
+                    status = "Preparing a proposed reply…"
                     var elements = [MacTaskElement(id: 0, role: "reply draft", label: "Write the reply body into an unsent draft", press: false, write: true)]
                     var offset = body.startIndex
                     while offset < body.endIndex {
@@ -155,11 +206,15 @@ enum MacTaskPlanning {
                     }
                     let plan = try await planner(task, "Mail", elements, [])
                     guard valid() else { throw CancellationError() }
-                    if plan.action.kind == "done" { throw MacComputerError(plan.action.message ?? "No reply was drafted.") }
+                    if plan.action.kind == "done" {
+                        plannerResponse = plan.action.message
+                        throw MacComputerError("No reply was drafted.")
+                    }
                     guard plan.action.kind == "write", plan.action.target == 0, let reply = plan.action.text,
                           !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, reply.count <= 5000 else {
                         throw MacComputerError("The planner did not produce a draft reply.")
                     }
+                    try await confirm(nil, text: reply, in: window.app, valid: valid)
                     try await plan.approve()
                     guard valid() else { throw CancellationError() }
                     try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -192,7 +247,7 @@ enum MacTaskPlanning {
                     if let data { c.resume(returning: data) } else { c.resume(throwing: MacComputerError(error ?? "Could not read this window.")) }
                 }
             }
-            let words = try await recognize(image)
+            let words = try await recognize(image).prefix(36).map { (String($0.0.prefix(140)), $0.1) }
             guard valid() else { throw CancellationError() }
             var elements = [MacTaskElement(id: 0, role: "navigation", label: "Scroll down in this window", press: true, write: false),
                             MacTaskElement(id: 1, role: "navigation", label: "Scroll up in this window", press: true, write: false)]
@@ -215,9 +270,10 @@ enum MacTaskPlanning {
             let plan = try await planner(task, window.app, elements, completed)
             guard valid() else { throw CancellationError() }
             let action = plan.action
-            if action.kind == "done" { return action.message ?? "Finished in \(window.app)." }
+            if action.kind == "done" { return report(action, steps: completed.count) }
             if window.textEdit, action.kind == "write", action.target == writeID, let text = action.text,
                !text.isEmpty, text.count <= 5000 {
+                try await confirm(nil, text: text, in: window.app, valid: valid)
                 try await plan.approve()
                 guard valid() else { throw CancellationError() }
                 try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -231,11 +287,12 @@ enum MacTaskPlanning {
                 throw MacComputerError("The proposed action is outside this task’s controls.")
             }
             if let visual, target == visualID {
+                try await confirm(nil, image: image, in: window.app, valid: valid)
                 try await plan.approve()
                 guard valid() else { throw CancellationError() }
                 let visualPlan = try await visual(image, task, window.app)
                 guard valid() else { throw CancellationError() }
-                if visualPlan.action.kind == "done" { return visualPlan.action.message ?? "Finished." }
+                if visualPlan.action.kind == "done" { return report(visualPlan.action, steps: completed.count) }
                 guard visualPlan.action.kind == "click", let x = visualPlan.action.x, let y = visualPlan.action.y,
                       (0..<1000).contains(x), (0..<1000).contains(y) else { throw MacComputerError("Invalid graphical target.") }
                 try await confirm(Review(image: image, x: x, y: y, label: "the marked point"), in: window.app, valid: valid)
@@ -285,15 +342,24 @@ enum MacTaskPlanning {
         }
         return "Paused after eight steps in \(window.app)."
     }
-    private func confirm(_ request: Review, in app: String, valid: @escaping @MainActor () -> Bool) async throws {
+    private func report(_ action: MacComputerAction, steps: Int) -> String {
+        plannerResponse = action.message
+        return steps == 0 ? "No Mac actions performed." : "Mac actions performed: \(steps). Check the window to verify the outcome."
+    }
+
+    private func confirm(_ request: Review?, text: String? = nil, image: Data? = nil, in app: String, valid: @escaping @MainActor () -> Bool) async throws {
         guard valid() else { throw CancellationError() }
-        status = "Approval needed to click “\(request.label)” in \(app)."
+        if image != nil { status = "Review this image before sharing it with your workspace AI." }
+        else if let request { status = "Approval needed to click “\(request.label)” in \(app)." }
+        else { status = "Approval needed to write a draft in \(app)." }
         let accepted = await withCheckedContinuation { c in
             decision = c
+            pendingImage = image
+            pendingText = text
             review = request
             timeout = Task {
                 try? await Task.sleep(for: .seconds(90))
-                if !Task.isCancelled, decision != nil { stop(); status = "The click proposal expired." }
+                if !Task.isCancelled, decision != nil { stop(); status = "The proposal expired." }
             }
         }
         guard accepted, valid() else { throw CancellationError() }

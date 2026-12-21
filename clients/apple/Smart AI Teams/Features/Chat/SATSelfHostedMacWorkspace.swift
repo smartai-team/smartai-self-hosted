@@ -122,9 +122,22 @@ final class SelfHostedConnection: NSObject, WKNavigationDelegate, Identifiable {
         return (try? await web.evaluateJavaScript("document.querySelector('#prompt')?.value || ''")) as? String ?? ""
     }
 
+    func validateComputerAccess() async throws {
+        guard active else { throw CancellationError() }
+        let data = try await request("api/computer/sessions", method: "GET", auth: basic)
+        guard try JSONSerialization.jsonObject(with: data) is [[String: Any]] else {
+            throw WorkspaceConnectionError("This server did not confirm access to the computer.")
+        }
+        guard active else { throw CancellationError() }
+    }
+
     func saveResult(_ summary: String, id: UUID) async throws {
-        _ = try await request("api/computer/result", method: "POST", auth: basic,
+        let receipt = try await request("api/computer/result", method: "POST", auth: basic,
                               body: ["id": id.uuidString.lowercased(), "result": summary])
+        struct Saved: Decodable { let id: String }
+        guard try JSONDecoder().decode(Saved.self, from: receipt).id == id.uuidString.lowercased() else {
+            throw WorkspaceConnectionError("The result was not confirmed.")
+        }
     }
 
     func proposal(image: Data, task: String, app: String) async throws -> MacComputerPlan {
@@ -149,7 +162,11 @@ final class SelfHostedConnection: NSObject, WKNavigationDelegate, Identifiable {
         let reply = try JSONDecoder().decode(Reply.self, from: data)
         return MacComputerPlan(action: reply.action) { [weak self] in
             guard let self, active else { throw CancellationError() }
-            _ = try await request("api/computer/apply", method: "POST", auth: auth, body: ["id":reply.id])
+            struct Approval: Decodable { let ok: Bool }
+            let receipt = try await request("api/computer/apply", method: "POST", auth: auth, body: ["id":reply.id])
+            guard active, try JSONDecoder().decode(Approval.self, from: receipt).ok else {
+                throw WorkspaceConnectionError("The workspace did not confirm this action.")
+            }
         }
     }
     #endif
@@ -227,6 +244,11 @@ struct SATSelfHostedWorkspace: View {
                 SATMacComputerView(task: draft, destination: connection.origin.host ?? "workspace",
                     shareDescription: "Share this window image with the AI provider configured on your self-hosted server.",
                     recoveryKey: "owner|" + connection.origin.absoluteString,
+                    authorize: {
+                        guard self.connection === connection else { throw CancellationError() }
+                        try await connection.validateComputerAccess()
+                        guard self.connection === connection else { throw CancellationError() }
+                    },
                     taskPlanner: connection.taskProposal, visualTaskPlanner: connection.proposal,
                     plannerDescription: "Your workspace AI receives the relevant text and can request the selected window image for a visual step.",
                     isCurrent: { self.connection === connection },
