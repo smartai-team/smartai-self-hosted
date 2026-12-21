@@ -488,6 +488,7 @@ async function show(id) {
     if((meeting||run.feature==="meeting")&&hasDraft()){
       if(attachments().length||window.satChat?.attachmentsBusy?.()||!await window.satConfirm("Move your draft to this conversation?")){
         history.replaceState(null,"",displayed?"/chat?run="+displayed.id:"/chat");
+        window.satChat?.sync();
         $("status").textContent="Finish your current draft before changing meetings.";
         showHistoryPanel();return;
       }
@@ -706,7 +707,10 @@ if (route==="chat") {
         runtime:state ? runtimeName(assigned ? "lightweight" : state.runtime) : "Loading…",
         model:billingLabel(assigned || state?.modelId) || "Runtime default",
         members:meeting?.members.map(member=>member.name),
-        run:chatParent() ? displayed : undefined
+        // A preserved draft can still target a different agent. Only the
+        // read-only plan follows the displayed transcript, never send grants.
+        run:displayed && displayed.id===new URLSearchParams(location.search).get("run") &&
+          ["chat","delegation"].includes(displayed.feature) ? displayed : undefined
       };
     },
     images:()=>!meeting&&(state?.runtime==="lightweight"||Boolean($("agent-picker").selectedOptions[0]?.dataset.model)),

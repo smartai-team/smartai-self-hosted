@@ -134,6 +134,13 @@ try{
  await row.waitFor({state:"detached"});
  await previous.waitFor();
  await click("Expand pinned chats");
+ await previous.click();
+ await page.locator("#detail").getByText(/Editorial review/).waitFor();
+ await click("Show plan");
+ await page.locator(".chat-plan-panel").getByText("Editorial review",{exact:true}).waitFor();
+ assert.equal(await page.inputValue("#prompt"),"Unsent draft");
+ assert.equal(await page.inputValue("#agent-picker"),"");
+ await click("Close plan");
  await row.click();
  await page.locator("#detail").getByText("Reviewed the draft.",{exact:true}).waitFor();
  assert.equal(await page.inputValue("#prompt"),"Unsent draft");
