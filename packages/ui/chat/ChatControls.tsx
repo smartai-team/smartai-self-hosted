@@ -50,6 +50,7 @@ type Item = {
   kind: string;
   body?: string;
   skill?: string;
+  meta?: string;
   agent?: string;
 };
 type Section = (typeof sections)[number]["section"];
@@ -244,11 +245,14 @@ function Controls({
             agent: o.dataset.agent || "main",
           }))
       : options;
-  const starters: Item[] = section === "skills" ? starterSkills
-    .filter(skill => !rows.some(row => row.skill === skill.token))
-    .map(skill => ({id:"starter:"+skill.token,name:skill.title,kind:"starter",skill:skill.token,body:skill.draft})) : [];
-  const filtered: Item[] = [...starters,...rows].filter((r) =>
-    [r.name,r.skill].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
+  const starters: Item[] = section === "skills"
+    ? starterSkills.map(({ token, meta }) => ({
+        id: "starter:" + token, name: token, kind: "starter", skill: token, meta,
+      }))
+    : [];
+  const custom = rows.filter(row => row.kind !== "skill" || !starters.some(item => item.skill === row.skill));
+  const filtered = [...starters, ...custom].filter((r) =>
+    [r.name, r.skill, r.meta].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );
   async function choose(row: Item) {
     close();
@@ -273,7 +277,9 @@ function Controls({
         report("Could not update the model. Refresh settings and try again.");
       }
     } else if (row.kind === "starter") {
-      if (!insert(row.body || "")) return;
+      const field = prompt();
+      const prefix = /\S$/.test(field.value.slice(0, field.selectionStart)) ? " " : "";
+      if (!insert(prefix + "/" + row.skill + " ")) return;
       if (row.skill === "create-task")
         report(picker.value || bridge.meeting() ? "This chat can draft a task. Use Tasks to save it." :
           "To save a task, enable edits in Chat settings and confirm when sending. Otherwise you’ll get a draft.");
@@ -422,7 +428,7 @@ function Controls({
               {section === "skills" && problem && filtered.length > 0 && <p role="status" className="p-2 text-xs">Custom skills are unavailable.</p>}
               {section === "model" ? (
                 <ChatModelMenu state={state} agent={current} meeting={!!bridge.meeting()} query={query} choose={choose} />
-              ) : (problem && section !== "skills") || loading || !filtered.length ? (
+              ) : (problem && section !== "skills") || (loading && section !== "skills") || !filtered.length ? (
                 <EmptyMenuMessage>
                   {problem ||
                     (loading
@@ -441,7 +447,12 @@ function Controls({
                     onClick={() => void choose(row)}
                   >
                     {row.agent && <AgentAvatar agentId={row.agent} size="sm" />}
-                    <span className="flex-1 truncate">{row.name}</span>
+                    {row.meta ? (
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{row.name}</span>
+                        <span className="block truncate text-xs font-medium text-[color:var(--atelier-text-muted)]">{row.meta}</span>
+                      </span>
+                    ) : <span className="flex-1 truncate">{row.name}</span>}
                     {(row.kind === "agent" && picker.value === row.id) &&
                       "✓"}
                   </button>

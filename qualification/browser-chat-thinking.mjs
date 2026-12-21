@@ -13,7 +13,8 @@ const dir=await mkdtemp(join(tmpdir(),"sat-thinking-")),password=randomUUID(),or
 let server,browser;
 try {
   const ws=openWorkspace(dir,"openai/gpt-6-luna");
-  workspaceOperations(ws.db).save(randomUUID(),0,{kind:"skill",name:"Local review",skill:"review-draft"});
+  workspaceOperations(ws.db).save(randomUUID(),0,{kind:"skill",name:"Local review",skill:"local-review"});
+  workspaceOperations(ws.db).save(randomUUID(),0,{kind:"skill",name:"Local goal",skill:"goal"});
   const agent=randomUUID();
   workspaceOperations(ws.db).save(agent,0,{kind:"delegation",name:"Writer",agent:"writer",
     instructions:"Write a brief reply",agentModel:"openai/gpt-6-sol"});
@@ -70,18 +71,29 @@ try {
   await page.setViewportSize({width:1280,height:800});
   await open("skills");
   await sub.getByText("Local review").waitFor();
-  assert.equal(await sub.getByText("Review a draft").count(),0);
+  const commands=["goal","create-skill","create-artifact","create-task","create-agent"];
+  assert.deepEqual(await sub.getByRole("menuitem").allInnerTexts(),
+    [...commands.map((token,i)=>token+"\n"+(i===4?"hire":"always available")),"Local review"]);
   await snap("chat-starters");
-  await sub.getByText("Create a task").click();
-  assert.match(await page.inputValue("#prompt"),/^Create a task/);
-  assert.equal(await page.isChecked("#allow-actions"),false);
-  assert.equal(requests.length,1);
+  for(const token of commands){
+    if(token!=="goal") await open("skills");
+    await sub.getByText(token,{exact:true}).click();
+    assert.equal(await page.inputValue("#prompt"),"/"+token+" ");
+    assert.equal(await page.isChecked("#allow-actions"),false);
+    assert.equal(requests.length,1);
+    await page.fill("#prompt","");
+  }
+  await page.fill("#prompt","Existing draft");
+  await open("skills");
+  await sub.getByText("goal",{exact:true}).click();
+  assert.equal(await page.inputValue("#prompt"),"Existing draft /goal ");
+  await page.fill("#prompt","");
   await page.goto(origin+"/skills");
-  await page.getByText("Prepare a handoff",{exact:true}).click();
+  await page.getByText("create-agent",{exact:true}).click();
   await snap("starter-skills");
-  await page.getByRole("searchbox").first().fill("handoff");
+  await page.getByRole("searchbox").first().fill("create-agent");
   await page.getByText("No custom skills match.",{exact:false}).waitFor();
-  await page.getByText("Prepare a handoff",{exact:true}).waitFor();
+  await page.getByText("create-agent",{exact:true}).waitFor();
   await page.goto(origin+"/chat?agent="+agent);
   await open("model");
   assert.equal(await button("Auto").getAttribute("aria-pressed"),"true");
@@ -93,7 +105,7 @@ try {
   await page.getByText("Ready for review",{exact:true}).first().waitFor();
   assert.deepEqual(requests.map(x=>[x.model,x.reasoning.effort]),[["gpt-6-luna","high"],["gpt-6-sol","medium"]]);
   assert.deepEqual(errors,[]);
-  console.log("PASS provider grouping, effort, reload, narrow screen, request delivery and draft-only skills");
+  console.log("PASS provider grouping, effort, reload, narrow screen, request delivery and five built-in commands and custom skills");
 } finally {
   await browser?.close();
   server?.close();
